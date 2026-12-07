@@ -28,9 +28,9 @@ Connect in the playground. Lena greets you and asks for your name.
 | "Wie ist der Stand meiner Steuererklärung?" | `status_abfragen` → `GET /status/…` |
 | "Was fehlt denn noch?" | `fehlende_belege` → `GET /missing/…` — Handwerkerrechnung, Fahrtkosten, Frist 30.09. |
 | "Warum ist Paragraph fünfunddreißig a für mich relevant?" | `paragraph_erklaeren` → `GET /why/35a` — legal subgraph on stage |
-| "Danke, tschüss." | `anruf_protokollieren` writes the summary, then `auflegen` ends the call |
+| "Danke, tschüss." | `anruf_protokollieren` writes the summary; Lena says goodbye and the code ends the call once it has played |
 
-**Judge line:** "No text2cypher. The LLM only picks one of six fixed tools;
+**Judge line:** "No text2cypher. The LLM only picks one of five fixed tools;
 what I say only ever becomes a query *parameter*. Every Cypher statement is
 reviewed code in the repo."
 

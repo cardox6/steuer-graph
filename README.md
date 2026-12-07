@@ -24,7 +24,7 @@ flowchart LR
     browser(["Browser<br/>LiveKit Agents Playground"])
     terminal(["Terminal<br/>console mode"])
     lk["LiveKit Cloud"]
-    agent["voice/agent.py<br/>OpenAI or Azure OpenAI Realtime<br/>6 fixed tools"]
+    agent["voice/agent.py<br/>OpenAI or Azure OpenAI Realtime<br/>5 fixed tools"]
     api["app/main.py<br/>FastAPI"]
     queries["app/queries.py<br/>4 parameterized<br/>Cypher queries"]
     db[("Neo4j AuraDB")]
@@ -83,7 +83,7 @@ flowchart LR
 
 ## How the voice agent stays reliable
 
-There is no text2cypher at runtime: the model never writes a query. It picks one of six fixed tools, and what the caller says only ever reaches Cypher as a parameter (`$mandant`, `$paragraph`). Every query that runs during a call is reviewed code in `app/queries.py`. There is no vector search either.
+There is no text2cypher at runtime: the model never writes a query. It picks one of five fixed tools, and what the caller says only ever reaches Cypher as a parameter (`$mandant`, `$paragraph`). Every query that runs during a call is reviewed code in `app/queries.py`. There is no vector search either.
 
 | Tool | Calls | Used for |
 |---|---|---|
@@ -91,11 +91,11 @@ There is no text2cypher at runtime: the model never writes a query. It picks one
 | `fehlende_belege(mandant)` | `GET /missing/{mandant}` | "What's still missing?" |
 | `paragraph_erklaeren(paragraph)` | `GET /why/{paragraph}` | why a section of the EStG applies |
 | `letzte_anrufe_abfragen(mandant)` | `GET /status/{mandant}`, returns only the last calls | "What did we discuss last time?" |
-| `anruf_protokollieren(mandant, zusammenfassung)` | `POST /interaction` | writes the one-line call summary before goodbye |
-| `auflegen()` | none | waits until the goodbye has finished playing, then ends the call |
+| `anruf_protokollieren(mandant, zusammenfassung)` | `POST /interaction` | writes the one-line call summary before goodbye; the call ends once the goodbye has played |
 
 The rest:
 
+- Hanging up is code, not a model decision. Once `anruf_protokollieren` has run, the call ends as soon as the goodbye that follows it has finished playing. An earlier version gave the model an `auflegen` (hang up) tool; on `gpt-realtime-mini` the model announced the hang-up instead of calling it, so the sequencing moved into code. The model picks *what* to look up; the code decides *when* things happen.
 - Failures come back as instructions, not exceptions. When the API returns 404, fails or can't be reached, the tool returns a message that starts with `[STEUERUNG – NICHT VORLESEN]` ("control, don't read aloud"). The prompt tells the model to follow it without reading it out: apologize briefly and offer a callback from a colleague.
 - The prompt keeps the agent short and grounded: German only, formal "Sie", at most two short sentences and one question per reply, numbers, dates and section numbers spoken as words, never read JSON or tool names aloud, ask for the caller's name first and use it for every lookup, and answer factual questions only from the tools.
 - Memory sits in the same graph as the case data. Before saying goodbye, the agent stores the call as an `Interaction` node, so one query can join a client's past calls with their cases. The model never decides what gets written where: it can only post a one-line summary, which a fixed query stores. Past calls are also part of `/status`, but they got a dedicated tool (`letzte_anrufe_abfragen`) so the model finds them when the caller asks about an earlier conversation.

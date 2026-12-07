@@ -36,16 +36,37 @@ def stub(monkeypatch):
 
 OA = {"OPENAI_API_KEY": "sk"}
 OA_CALL = ("init", {"model": "gpt-realtime-2", "voice": "marin", "api_key": "sk"})
+CORE = {"model", "voice", "api_key", "azure_deployment", "azure_endpoint"}
+
+
+def core(stub):
+    """Connection kwargs only; audio-input settings are asserted separately."""
+    return [(kind, {k: v for k, v in kw.items() if k in CORE}) for kind, kw in stub.calls]
+
+
+@pytest.mark.parametrize(
+    ("env", "transcriber"),
+    [(OA, "gpt-4o-mini-transcribe"), (AZ, "whisper-1")],
+)
+def test_input_audio_is_german_with_calm_turn_detection(stub, env, transcriber):
+    # Untuned Azure defaults (server_vad, 200 ms silence, no language) produced
+    # French/Persian transcripts and let "Mmm" cut Lena off mid-sentence.
+    build_realtime_model(env)
+    kw = stub.calls[0][1]
+    assert kw["input_audio_transcription"].model == transcriber
+    assert kw["input_audio_transcription"].language == "de"
+    td = kw["turn_detection"]
+    assert (td.type, td.eagerness, td.create_response, td.interrupt_response) == ("semantic_vad", "low", True, True)
 
 
 def test_default_is_openai(stub):
     build_realtime_model(OA)
-    assert stub.calls == [OA_CALL]
+    assert core(stub) == [OA_CALL]
 
 
 def test_openai_ignores_azure_vars(stub):
     build_realtime_model({**AZ, **OA, "REALTIME_PROVIDER": "openai"})
-    assert stub.calls == [OA_CALL]
+    assert core(stub) == [OA_CALL]
 
 
 def test_openai_needs_nonempty_key(stub):
@@ -88,7 +109,7 @@ def test_startup_check_reports_provider_without_touching_root_logging(stub):
 
 def test_azure(stub):
     build_realtime_model(AZ)
-    assert stub.calls == [
+    assert core(stub) == [
         (
             "with_azure",
             {
