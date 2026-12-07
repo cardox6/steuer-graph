@@ -5,6 +5,7 @@ import { ReplayClock, dueEvents } from './replay'
 import { liveSource } from './sources'
 import { Stage } from './stage'
 import { Subtitles } from './subtitles'
+import { scheduleFlashes } from './words'
 import type { Effect, Snapshot, StageEvent, SubtitleLine } from './types'
 
 const $ = (id: string) => document.getElementById(id)!
@@ -79,13 +80,15 @@ async function replay(stage: Stage, call: string) {
   $('raw').classList.add('hidden')
 
   const adjust = (fx: Effect[], ev: StageEvent) => applyDirection(fx, ev, direction)
+  // Lena's words flash nodes at their estimated moment inside her subtitle line (see words.ts).
+  const flashes = scheduleFlashes(events, lines ?? [], snapshot.nodes)
   let positions = saved ?? undefined
   let last = 0
 
   /** Rebuild the view at call time t: fresh state from the snapshot, every earlier event applied without animation. */
   const rebuild = (t: number) => {
     if (stage.graph) positions = stage.graph.positions()
-    stage.load(snapshot, { positions, carried })
+    stage.load(snapshot, { positions, carried, liveWords: false })
     let camera: string[] | undefined
     for (const ev of events.filter((e) => e.t <= t).sort((a, b) => a.seq - b.seq)) {
       for (const e of stage.handle(ev, true, adjust)) if (e.kind === 'camera') camera = e.keys
@@ -99,7 +102,7 @@ async function replay(stage: Stage, call: string) {
     rebuild(clock.time())
   }
 
-  stage.load(snapshot, { positions, carried })
+  stage.load(snapshot, { positions, carried, liveWords: false })
   if (direction.start_at) seek(direction.start_at)
 
   const frame = () => {
@@ -111,6 +114,7 @@ async function replay(stage: Stage, call: string) {
       last = t
     } else {
       for (const ev of dueEvents(events, last, t)) stage.handle(ev, false, adjust)
+      for (const f of flashes) if (f.t > last && f.t <= t) stage.apply({ kind: 'flash', key: f.key })
       last = t
     }
     subs.render(t)

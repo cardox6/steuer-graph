@@ -146,3 +146,9 @@ def test_call_info_carries_the_audio_offset(client, tmp_path):
     assert info["call"] == "info1" and info["audio_started_ts"] is None
     (tmp_path / "info1" / "audio.json").write_text('{"started_ts": 1796676300.25}', encoding="utf-8")
     assert client.get("/calls/info1").json()["audio_started_ts"] == 1796676300.25
+
+
+def test_snapshot_paragraphs_carry_their_spoken_name(client):
+    nodes = {n["key"]: n for n in client.get("/graph").json()["nodes"]}
+    assert nodes["Paragraph:35a"]["kurzname"] == "Handwerker- und haushaltsnahe Leistungen"
+    assert "kurzname" not in nodes["Mandant:M002"]

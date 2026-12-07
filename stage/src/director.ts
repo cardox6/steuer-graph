@@ -4,7 +4,8 @@
 // nodes that event named. The camera, overlays and replay add timing and
 // style, never new facts.
 
-import type { Effect, Rel, Snapshot, StageEvent } from './types'
+import type { Effect, Rel, Snapshot, StageEvent, StageNode } from './types'
+import { spokenHits } from './words'
 
 export interface DirectorState {
   /** Client nodes the camera has already flown to. */
@@ -13,16 +14,29 @@ export interface DirectorState {
   shown: Map<string, string>
   /** Node keys currently on the stage. */
   present: Set<string>
+  /** Every node on the stage, for naming. */
+  nodes: Map<string, StageNode>
+  /** Nodes of the most recent query: the only ones a spoken word may flash. */
+  candidates: string[]
+  /** Live mode flashes on agent_said; replay schedules flashes from the subtitles instead. */
+  liveWords: boolean
 }
 
 export const CAMERA_MS = 1400
 const HOP_DELAY_MS = 90
 
-export function initialState(snapshot: Snapshot, carried?: Map<string, string>): DirectorState {
+export function initialState(snapshot: Snapshot, carried?: Map<string, string>, opts: { liveWords?: boolean } = {}): DirectorState {
   const shown = new Map<string, string>()
   for (const n of snapshot.nodes) if (n.status) shown.set(n.key, n.status)
   if (carried) for (const [k, v] of carried) shown.set(k, v)
-  return { seen: new Set(), shown, present: new Set(snapshot.nodes.map((n) => n.key)) }
+  return {
+    seen: new Set(),
+    shown,
+    present: new Set(snapshot.nodes.map((n) => n.key)),
+    nodes: new Map(snapshot.nodes.map((n) => [n.key, n])),
+    candidates: [],
+    liveWords: opts.liveWords ?? true,
+  }
 }
 
 /** Depth of each rel from `root`, walking the rels as an undirected graph. */
@@ -47,6 +61,7 @@ function queryEffects(state: DirectorState, ev: StageEvent): Effect[] {
   const nodes = ev.nodes ?? []
   const rels = ev.rels ?? []
   const fx: Effect[] = []
+  state.candidates = nodes
 
   const client = nodes.find((k) => k.startsWith('Mandant:'))
   if (client && !state.seen.has(client)) {
@@ -76,9 +91,14 @@ function queryEffects(state: DirectorState, ev: StageEvent): Effect[] {
 
 export function direct(state: DirectorState, ev: StageEvent): Effect[] {
   if (ev.type === 'query') return queryEffects(state, ev)
+  if (ev.type === 'agent_said' && ev.text && state.liveWords) {
+    const candidates = state.candidates.map((k) => state.nodes.get(k)).filter((n): n is StageNode => !!n)
+    return spokenHits(ev.text, candidates).map((h) => ({ kind: 'flash', key: h.key }))
+  }
   if (ev.type === 'node_written' && ev.node) {
     if (state.present.has(ev.node.key)) return [{ kind: 'flash', key: ev.node.key }]
     state.present.add(ev.node.key)
+    state.nodes.set(ev.node.key, ev.node)
     return [{ kind: 'addNode', node: ev.node, rels: ev.rels ?? [] }]
   }
   return []

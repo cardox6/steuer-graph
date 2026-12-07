@@ -143,8 +143,9 @@ async def snapshot() -> dict:
             n["caption"] = f"{n['caption']} · {_date_de(datum)}"
         elif n["label"] == "Interaction":
             n["caption"] = _date_de(datum)
-        if n.get("status") is None:
-            n.pop("status", None)
+        for optional in ("status", "kurzname"):
+            if n.get(optional) is None:
+                n.pop(optional, None)
         nodes.append(n)
     return {"nodes": nodes, "rels": row["rels"]}
 

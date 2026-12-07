@@ -123,7 +123,8 @@ RETURN [n IN nodes | {
            ELSE ''
          END,
          datum: CASE WHEN n.datum IS NULL THEN null ELSE toString(date(n.datum)) END,
-         status: n.status
+         status: n.status,
+         kurzname: n.kurzname
        }] AS nodes,
        rels
 """

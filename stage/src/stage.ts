@@ -12,14 +12,14 @@ export class Stage {
 
   constructor(private graphEl: HTMLElement, private overlayEl: HTMLCanvasElement) {}
 
-  load(snapshot: Snapshot, opts: { positions?: Record<string, Point>; carried?: Map<string, string> } = {}) {
+  load(snapshot: Snapshot, opts: { positions?: Record<string, Point>; carried?: Map<string, string>; liveWords?: boolean } = {}) {
     this.graph?.destroy()
     this.overlay?.clear()
     const snap = opts.carried
       ? { ...snapshot, nodes: snapshot.nodes.map((n) => (opts.carried!.has(n.key) ? { ...n, status: opts.carried!.get(n.key) } : n)) }
       : snapshot
     this.graph = createGraph(this.graphEl, snap, opts.positions)
-    this.state = initialState(snap)
+    this.state = initialState(snap, undefined, { liveWords: opts.liveWords })
     if (!this.overlay) this.overlay = new Overlay(this.overlayEl, this.graph.view, (key) => this.graph.light([key]))
     else this.overlay.setGraph(this.graph.view)
   }
