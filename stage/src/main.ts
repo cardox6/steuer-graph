@@ -2,7 +2,7 @@ import './style.css'
 import { applyDirection, carriedStatus, type Direction } from './direction'
 import { HopStrip, hopTracker } from './hops'
 import type { Point } from './motion'
-import { ReplayClock, dueEvents } from './replay'
+import { ReplayClock, dueEvents, notices } from './replay'
 import { liveSource } from './sources'
 import { Stage } from './stage'
 import { Subtitles } from './subtitles'
@@ -24,9 +24,20 @@ async function maybeJson<T>(url: string): Promise<T | null> {
   return r.json() as Promise<T>
 }
 
+/** Messages that stay on screen (e.g. "no audio"); `flash` shows one more for a moment without replacing them. */
+const persistent: string[] = []
+function showBanner(extra?: string) {
+  const lines = extra ? [...persistent, extra] : persistent
+  $('banner').replaceChildren(...lines.map((l) => Object.assign(document.createElement('div'), { textContent: l })))
+  $('banner').style.display = lines.length ? 'block' : 'none'
+}
 function banner(text: string) {
-  $('banner').textContent = text
-  $('banner').style.display = 'block'
+  persistent.push(text)
+  showBanner()
+}
+function flash(text: string) {
+  showBanner(text)
+  setTimeout(() => showBanner(), 2500)
 }
 
 /** Rehearsal view: current graph, events as they happen, raw transcript in small grey text. */
@@ -79,10 +90,10 @@ async function replay(stage: Stage, call: string) {
   if (info.audio_started_ts != null) {
     audio = new Audio(`/api/calls/${enc}/audio`)
     audio.preload = 'auto'
-  } else banner('no audio for this call — replaying on the wall clock')
+  }
   const clock = new ReplayClock(audio, info.audio_started_ts != null ? info.audio_started_ts - info.started_ts : 0)
   const subs = new Subtitles($('subs'), lines ?? [])
-  if (!lines) banner('no subtitles yet — run scripts/subtitles.py')
+  for (const n of notices({ audio: audio !== null, subtitles: lines !== null })) banner(n)
   $('raw').classList.add('hidden')
 
   const adjust = (fx: Effect[], ev: StageEvent) => applyDirection(fx, ev, direction)
@@ -152,8 +163,7 @@ async function replay(stage: Stage, call: string) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(stage.graph.positions()),
       })
-      banner(r.ok ? 'layout saved — reload to check it comes back' : `saving layout failed: ${r.status}`)
-      setTimeout(() => ($('banner').style.display = 'none'), 2500)
+      flash(r.ok ? 'layout saved — reload to check it comes back' : `saving layout failed: ${r.status}`)
     }
   })
 }

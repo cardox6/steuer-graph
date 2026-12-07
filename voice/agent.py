@@ -162,6 +162,23 @@ class CallState:
 
     call_id: str | None = None
     reporter: Reporter | None = None
+    # One HTTP client for the whole call, built off the event loop (see _http).
+    http: "asyncio.Future[httpx.AsyncClient] | None" = None
+
+
+async def _http(state: CallState) -> httpx.AsyncClient:
+    """The call's HTTP client. Building one costs ~300 ms of synchronous SSL setup,
+    so it happens once per call, in a worker thread, never on the audio loop."""
+    if state.http is None:
+        state.http = asyncio.ensure_future(asyncio.to_thread(httpx.AsyncClient, timeout=TOOL_TIMEOUT_S))
+    # shield: a tool that hits its time limit must not cancel the shared client build
+    return await asyncio.shield(state.http)
+
+
+async def close_http(state: CallState) -> None:
+    if state.http is not None and state.http.done() and not state.http.cancelled() and state.http.exception() is None:
+        await state.http.result().aclose()
+    state.http = None
 
 
 async def _api(
@@ -178,10 +195,10 @@ async def _api(
     headers = {"X-Call-Id": call_id} if call_id else None
 
     async def request() -> httpx.Response:
-        async with httpx.AsyncClient(timeout=TOOL_TIMEOUT_S) as client:
-            if method == "GET":
-                return await client.get(f"{API_BASE}{path}", headers=headers)
-            return await client.post(f"{API_BASE}{path}", json=json, headers=headers)
+        client = await _http(state)
+        if method == "GET":
+            return await client.get(f"{API_BASE}{path}", headers=headers)
+        return await client.post(f"{API_BASE}{path}", json=json, headers=headers)
 
     if reporter:
         reporter.emit("tool_started", tool=tool, args=args)
@@ -283,6 +300,7 @@ async def on_session_end(ctx: agents.JobContext) -> None:
         save_recording(ctx.make_session_report(), RECORDINGS_DIR / state.call_id)
     except Exception:  # noqa: BLE001 — never fail the job over the recording
         print(f"Could not save the recording for {state.call_id}", file=sys.stderr)
+    await close_http(state)
     if state.reporter:
         await state.reporter.aclose()
 

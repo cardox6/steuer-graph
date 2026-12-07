@@ -47,6 +47,9 @@ def fake_client(status=200, delay=0.0, seen=None, body=b"{}"):
         async def __aexit__(self, *exc):
             return False
 
+        async def aclose(self):
+            pass
+
         async def _answer(self, method, url, kw):
             if seen is not None:
                 seen.append(kw.get("headers"))

@@ -98,3 +98,96 @@ def test_save_recording(tmp_path):
     assert json.loads((tmp_path / "c1" / "audio.json").read_text())["started_ts"] == 1000.0
     assert save_recording(NS(audio_recording_path=None, audio_recording_started_at=None), tmp_path / "c2") is None
     assert not (tmp_path / "c2").exists()
+
+
+async def _max_stall(work, seconds: float) -> float:
+    """Longest gap between ticks of a 5 ms ticker while `work` runs on the same loop."""
+    gaps, last = [], time.perf_counter()
+
+    async def ticker():
+        nonlocal last
+        end = time.perf_counter() + seconds
+        while time.perf_counter() < end:
+            await asyncio.sleep(0.005)
+            now = time.perf_counter()
+            gaps.append(now - last)
+            last = now
+
+    t = asyncio.create_task(ticker())
+    await work()
+    await t
+    return max(gaps)
+
+
+def test_emitting_never_stalls_the_event_loop():
+    """Building an HTTP client costs ~300 ms of synchronous SSL setup; it must not run on the call's loop."""
+    async def run():
+        r = Reporter("c1", "http://127.0.0.1:9")  # nothing listens there
+
+        async def work():
+            for kind in ("agent_state", "model_metrics", "agent_said", "tool_started", "tool_done", "user_said"):
+                r.emit(kind)
+            await asyncio.sleep(1.0)
+            await r.aclose(timeout=1.0)
+
+        return await _max_stall(work, 1.5)
+
+    assert asyncio.run(run()) < 0.05
+
+
+def test_events_go_out_one_at_a_time_in_order():
+    sent, inflight, peak = [], 0, 0
+
+    async def post(url, json, timeout):
+        nonlocal inflight, peak
+        inflight += 1
+        peak = max(peak, inflight)
+        await asyncio.sleep(0.01)
+        sent.append(json["type"])
+        inflight -= 1
+
+    async def run():
+        r = Reporter("c1", "http://x", post=post)
+        for kind in ("call_started", "agent_state", "agent_said"):
+            r.emit(kind)
+        await r.aclose(timeout=1.0)
+
+    asyncio.run(run())
+    assert sent == ["call_started", "agent_state", "agent_said"] and peak == 1
+
+
+def test_tool_calls_never_stall_the_event_loop(monkeypatch):
+    monkeypatch.setattr(agent, "API_BASE", "http://127.0.0.1:9")
+
+    async def run():
+        ctx = FakeContext("c1")
+
+        async def work():
+            await agent.status_abfragen(ctx, mandant="M002")
+            await agent.status_abfragen(ctx, mandant="M002")
+            await agent.close_http(ctx.userdata)
+
+        return await _max_stall(work, 1.0)
+
+    assert asyncio.run(run()) < 0.05
+
+
+def test_tools_reuse_one_http_client_per_call(monkeypatch):
+    made = []
+    base = fake_client()
+
+    class Counting(base):
+        def __init__(self, *a, **kw):
+            made.append(1)
+            super().__init__(*a, **kw)
+
+    monkeypatch.setattr(agent.httpx, "AsyncClient", Counting)
+
+    async def run():
+        ctx = FakeContext("c1")
+        await agent.status_abfragen(ctx, mandant="M002")
+        await agent.fehlende_belege(ctx, mandant="M002")
+        await agent.close_http(ctx.userdata)
+
+    asyncio.run(run())
+    assert len(made) == 1

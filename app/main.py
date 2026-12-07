@@ -165,7 +165,9 @@ async def post_event(event: EventIn):
         raise HTTPException(400, "bad call id")
     data = event.model_dump()
     if event.type == "call_started":
-        app.state.feed.start_call(event.call, event.ts, await snapshot(), provider=str(data.get("provider", "")))
+        # Register first: the agent keeps sending while the snapshot query runs.
+        app.state.feed.start_call(event.call, event.ts, provider=str(data.get("provider", "")))
+        app.state.feed.save_graph(event.call, await snapshot())
         return {"ok": True}
     if app.state.feed.add(data) is None:
         raise HTTPException(404, f"unknown call: {event.call}")

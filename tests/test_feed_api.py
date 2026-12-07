@@ -152,3 +152,20 @@ def test_snapshot_paragraphs_carry_their_spoken_name(client):
     nodes = {n["key"]: n for n in client.get("/graph").json()["nodes"]}
     assert nodes["Paragraph:35a"]["kurzname"] == "Handwerker- und haushaltsnahe Leistungen"
     assert "kurzname" not in nodes["Mandant:M002"]
+
+
+def test_call_is_registered_before_its_snapshot_is_read(client, monkeypatch, tmp_path):
+    """Events that arrive while the call_started snapshot query runs must not be lost."""
+    import app.main as main
+
+    seen = {}
+
+    async def slow_snapshot():
+        seen["added"] = main.app.state.feed.add({"call": "race1", "type": "agent_state", "ts": time.time(), "src": "agent", "state": "speaking"})
+        return {"nodes": [], "rels": []}
+
+    monkeypatch.setattr(main, "snapshot", slow_snapshot)
+    _start(client, "race1")
+    assert seen["added"] is not None
+    assert [e["type"] for e in client.get("/calls/race1/events").json()] == ["call_started", "agent_state"]
+    assert client.get("/calls/race1/graph").json() == {"nodes": [], "rels": []}

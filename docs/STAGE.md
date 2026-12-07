@@ -13,15 +13,21 @@ Everything for one call lives in `recordings/<call_id>/`, which git ignores:
 
 ## Run it
 
-Use three terminals, all started from the repo root:
+Use three PowerShell terminals, all started from the repo root:
 
-```bash
-uv run uvicorn app.main:app                          # API on :8000
-REALTIME_PROVIDER=azure uv run python voice/agent.py dev
-npm --prefix stage install && npm --prefix stage run dev   # stage on http://localhost:5173
+```powershell
+uv run uvicorn app.main:app --port 8000
 ```
 
-If another API already holds :8000, start this one with `--port 8010` and point the stage at it with `STAGE_API=http://127.0.0.1:8010`. On Windows, set `$env:STAGE_API` before `npm run dev`.
+```powershell
+$env:REALTIME_PROVIDER = "azure"; uv run python voice/agent.py dev
+```
+
+```powershell
+npm --prefix stage install; npm --prefix stage run dev    # stage on http://localhost:5173
+```
+
+The agent, the API and the stage must all use the same API. If another process already holds :8000, start the API with `--port 8010`. Then set `$env:STEUER_GRAPH_API = "http://127.0.0.1:8010"` in the agent's terminal and `$env:STAGE_API = "http://127.0.0.1:8010"` in the stage's terminal. Start the agent and the API from the same repo root so they share `recordings/`. Otherwise set `RECORDINGS_DIR` to the same absolute path in both.
 
 `http://localhost:5173` is the live view for rehearsals. It shows events as they arrive and adds a small grey raw transcript. Open it before the call starts and wait for the HUD to read `live`: a view that connects mid-call misses the events that came before it. A replay always has every event. `http://localhost:5173/?call=<call_id>` replays a recorded call.
 
@@ -29,9 +35,9 @@ If another API already holds :8000, start this one with `--port 8010` and point 
 
 1. **Before call 1 only**, run `uv run python scripts/reset_demo.py`. It deletes earlier demo calls from the graph and marks the bathroom invoice (B004) as missing again.
 2. Record call 1 through the LiveKit Agents Playground. Read Jonas's lines from `story/jonas_lines.json` (`call1`). Afterwards, find the call id at the top of `http://127.0.0.1:8000/calls` (newest first) or in `recordings/`.
-3. Run `uv run python scripts/beats.py <call1> --part call1`. Every beat must show ✓. A ✗ means retake the call.
+3. Run `uv run python scripts/beats.py <call1> --part call1`. Every beat must show ✓. A ✗ means retake the call: first drop the failed take's summary with `uv run python scripts/drop_take.py <failed call>`, then record again.
 4. Run `uv run python scripts/post_arrives.py`. The invoice arrives at the firm between the calls.
-5. Record call 2 **at least one day later**, so "last time" is a real day ago, with the `call2` lines. Then run `uv run python scripts/beats.py <call2> --part call2`. **Never run `reset_demo` between the two calls**: call 2 has to remember call 1.
+5. Record call 2 **at least one day later**, so "last time" is a real day ago, with the `call2` lines. Then run `uv run python scripts/beats.py <call2> --part call2 --after <call1>`. It passes only if Lena read back call 1's own summary. To retake call 2, first run `uv run python scripts/drop_take.py <failed call2>`; otherwise the next take reads the failed take's summary as "last time". **Never run `reset_demo` between the two calls**: it would delete call 1's summary too.
 
 ## Turn the calls into video
 

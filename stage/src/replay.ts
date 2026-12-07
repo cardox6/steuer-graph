@@ -53,3 +53,11 @@ export class ReplayClock {
 export function dueEvents(events: StageEvent[], from: number, to: number): StageEvent[] {
   return events.filter((e) => e.t > from && e.t <= to).sort((a, b) => a.seq - b.seq)
 }
+
+/** What the replay must say on screen for its whole run: a missing recording or missing subtitles. */
+export function notices(has: { audio: boolean; subtitles: boolean }): string[] {
+  const out: string[] = []
+  if (!has.audio) out.push('no audio for this call — replaying on the wall clock')
+  if (!has.subtitles) out.push('no subtitles yet — run scripts/subtitles.py')
+  return out
+}

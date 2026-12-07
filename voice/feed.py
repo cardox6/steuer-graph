@@ -1,6 +1,6 @@
 """Reports a running call to the API's event feed, for the talk's stage.
 
-Everything here is fire-and-forget: `Reporter.emit` schedules a POST and
+Everything here is fire-and-forget: `Reporter.emit` queues the event and
 returns at once, and a feed that is down or slow is logged once per call and
 otherwise ignored. The voice path never waits on it.
 """
@@ -27,41 +27,79 @@ def make_call_id(room: str, now: datetime) -> str:
     return f"{now:%Y%m%d-%H%M%S}-{slug}"[:80].rstrip("-")
 
 
-async def _http_post(url: str, json: dict, timeout: float) -> None:
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        (await client.post(url, json=json)).raise_for_status()
-
-
 class Reporter:
+    """Sends a call's events to the feed, in order, one at a time, from one background task.
+
+    `emit` only puts the event on a queue. The sender owns one HTTP client for the
+    whole call, built in a worker thread: an httpx client costs ~300 ms of
+    synchronous SSL setup, which on this loop would freeze Lena's audio. Sending in
+    order also means call_started reaches the API before any event of its call.
+    """
+
+    QUEUE_MAX = 1000
+
     def __init__(self, call_id: str, api_base: str, post=None) -> None:
         self.call_id = call_id
         self.url = f"{api_base}/events"
-        self._post = post or _http_post
-        self._pending: set[asyncio.Task] = set()
+        self._post = post or self._http_post
+        self._queue: asyncio.Queue | None = None
+        self._sender: asyncio.Task | None = None
+        self._client: httpx.AsyncClient | None = None
         self._warned = False
 
     def emit(self, type: str, **payload) -> None:
         event = {"call": self.call_id, "type": type, "ts": time.time(), "src": "agent", **payload}
         try:
-            task = asyncio.get_running_loop().create_task(self._send(event))
+            loop = asyncio.get_running_loop()
         except RuntimeError:
             return  # no event loop (e.g. a shutdown path): drop the event
-        self._pending.add(task)
-        task.add_done_callback(self._pending.discard)
-
-    async def _send(self, event: dict) -> None:
+        if self._queue is None:
+            self._queue = asyncio.Queue(self.QUEUE_MAX)
+            self._sender = loop.create_task(self._drain())
         try:
-            await asyncio.wait_for(self._post(self.url, json=event, timeout=POST_TIMEOUT_S), POST_TIMEOUT_S)
-        except Exception as e:  # noqa: BLE001 — the feed must never break the call
-            if not self._warned:
-                self._warned = True
-                log.warning("Event feed unreachable for call %s: %s", self.call_id, e or type(e).__name__)
+            self._queue.put_nowait(event)
+        except asyncio.QueueFull:
+            self._warn("queue full, dropping events")
+
+    async def _http_post(self, url: str, json: dict, timeout: float) -> None:
+        if self._client is None:
+            self._client = await asyncio.to_thread(httpx.AsyncClient, timeout=timeout)
+        (await self._client.post(url, json=json)).raise_for_status()
+
+    async def _drain(self) -> None:
+        assert self._queue is not None
+        while True:
+            event = await self._queue.get()
+            try:
+                await asyncio.wait_for(self._post(self.url, json=event, timeout=POST_TIMEOUT_S), POST_TIMEOUT_S)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 — the feed must never break the call
+                self._warn(str(e) or type(e).__name__)
+            finally:
+                self._queue.task_done()
+
+    def _warn(self, reason: str) -> None:
+        if not self._warned:
+            self._warned = True
+            log.warning("Event feed unreachable for call %s: %s", self.call_id, reason)
 
     async def aclose(self, timeout: float = 2.0) -> None:
-        if self._pending:
-            await asyncio.wait(set(self._pending), timeout=timeout)
-        for task in list(self._pending):
-            task.cancel()
+        """Give queued events up to `timeout` to go out, then stop the sender and close the client."""
+        if self._queue is not None:
+            try:
+                await asyncio.wait_for(self._queue.join(), timeout)
+            except TimeoutError:
+                pass
+        if self._sender is not None:
+            self._sender.cancel()
+            try:
+                await self._sender
+            except asyncio.CancelledError:
+                pass
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
 
 
 def session_event(name: str, ev) -> tuple[str, dict] | None:

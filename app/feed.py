@@ -35,13 +35,20 @@ class Feed:
             raise ValueError(f"bad call id: {call!r}")
         return self.root / call
 
-    def start_call(self, call: str, ts: float, snapshot: dict, provider: str = "") -> dict:
+    def start_call(self, call: str, ts: float, snapshot: dict | None = None, provider: str = "") -> dict:
+        """Register a call and log call_started. The snapshot may follow later via save_graph,
+        so events that arrive while it is being read are not refused."""
         d = self._dir(call)
         d.mkdir(parents=True, exist_ok=True)
         (d / "call.json").write_text(json.dumps({"call": call, "started_ts": ts, "provider": provider}), encoding="utf-8")
-        (d / "graph.json").write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
+        if snapshot is not None:
+            self.save_graph(call, snapshot)
         self._calls[call] = {"started_ts": ts, "seq": -1}
         return self._append(call, {"call": call, "type": "call_started", "ts": ts, "src": "agent", "provider": provider})
+
+    def save_graph(self, call: str, snapshot: dict) -> None:
+        """The graph the stage starts this call from."""
+        (self._dir(call) / "graph.json").write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
 
     def _known(self, call: object) -> dict | None:
         if not valid_call_id(call):

@@ -37,3 +37,12 @@ test('seeking with audio moves the audio by the call-clock offset', () => {
 
 test('due events are the ones inside the window, in order', () =>
   expect(dueEvents([{ seq: 2, t: 2 }, { seq: 1, t: 1 }, { seq: 3, t: 3 }] as any, 1, 3).map((e) => e.seq)).toEqual([2, 3]))
+
+test('missing audio and missing subtitles are both announced', async () => {
+  const { notices } = await import('../src/replay')
+  expect(notices({ audio: false, subtitles: false })).toEqual([
+    'no audio for this call — replaying on the wall clock',
+    'no subtitles yet — run scripts/subtitles.py',
+  ])
+  expect(notices({ audio: true, subtitles: true })).toEqual([])
+})
