@@ -1,0 +1,99 @@
+"""The API's event feed against live Aura: traced queries, WebSocket, snapshot.
+
+Logs go to a temp RECORDINGS_DIR; the one Interaction written is deleted again.
+"""
+
+import os
+import time
+
+import pytest
+from dotenv import load_dotenv
+from fastapi.testclient import TestClient
+from neo4j import GraphDatabase
+
+from app.main import app
+
+load_dotenv()
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECORDINGS_DIR", str(tmp_path))
+    with TestClient(app) as c:
+        yield c
+
+
+def _start(client, call="t1"):
+    r = client.post("/events", json={"call": call, "type": "call_started", "ts": time.time(), "src": "agent", "provider": "test"})
+    assert r.status_code == 202, r.text
+
+
+def _has_private(o):
+    if isinstance(o, dict):
+        return any(k.startswith("_") or _has_private(v) for k, v in o.items())
+    if isinstance(o, list):
+        return any(_has_private(v) for v in o)
+    return False
+
+
+def test_traced_status_logs_nodes_and_hides_ids_from_lena(client):
+    _start(client)
+    body = client.get("/status/Jonas Bruckner", headers={"X-Call-Id": "t1"}).json()
+    assert not _has_private(body)
+    q = [e for e in client.get("/calls/t1/events").json() if e["type"] == "query"][0]
+    assert q["endpoint"] == "status" and "Beleg:B004" in q["nodes"] and q["ms"] > 0 and q["server_ms"] >= 0
+
+
+def test_traced_missing_and_why_hide_ids(client):
+    _start(client)
+    assert not _has_private(client.get("/missing/M002", headers={"X-Call-Id": "t1"}).json())
+    assert not _has_private(client.get("/why/35a", headers={"X-Call-Id": "t1"}).json())
+    ends = [e["endpoint"] for e in client.get("/calls/t1/events").json() if e["type"] == "query"]
+    assert ends == ["missing", "why"]
+
+
+def test_query_without_call_header_logs_nothing(client):
+    _start(client)
+    client.get("/status/M002")
+    assert [e["type"] for e in client.get("/calls/t1/events").json()] == ["call_started"]
+
+
+def test_bad_call_id_is_400(client):
+    r = client.post("/events", json={"call": "../x", "type": "call_started", "ts": 1, "src": "agent"})
+    assert r.status_code == 400
+
+
+def test_event_for_unknown_call_is_404(client):
+    assert client.post("/events", json={"call": "nope", "type": "x", "ts": 1, "src": "agent"}).status_code == 404
+
+
+def test_websocket_receives_stamped_events(client):
+    with client.websocket_connect("/ws") as ws:
+        _start(client)
+        assert ws.receive_json()["type"] == "call_started"
+
+
+def test_snapshot_is_readable_and_closed(client):
+    g = client.get("/graph").json()
+    keys = {n["key"] for n in g["nodes"]}
+    assert "Mandant:M002" in keys and "Paragraph:35a" in keys and len(keys) <= 250
+    assert all(a in keys and b in keys for a, _, b in g["rels"])
+
+
+def test_call_start_keeps_its_snapshot(client):
+    _start(client)
+    assert "Mandant:M002" in {n["key"] for n in client.get("/calls/t1/graph").json()["nodes"]}
+    assert client.get("/calls/t1/audio").status_code == 404
+
+
+def test_logged_call_writes_node_event(client):
+    _start(client)
+    r = client.post("/interaction", json={"mandant": "M002", "zusammenfassung": "Testanruf."}, headers={"X-Call-Id": "t1"})
+    iid = r.json()["interaction_id"]
+    try:
+        w = [e for e in client.get("/calls/t1/events").json() if e["type"] == "node_written"][0]
+        assert w["node"]["key"] == f"Interaction:{iid}"
+        assert ["Mandant:M002", "CALLED", w["node"]["key"]] in w["rels"]
+    finally:
+        with GraphDatabase.driver(os.environ["NEO4J_URI"], auth=(os.environ["NEO4J_USERNAME"], os.environ["NEO4J_PASSWORD"])) as d:
+            d.execute_query("MATCH (i:Interaction {id:$id}) DETACH DELETE i", id=iid, database_=os.environ.get("NEO4J_DATABASE"))

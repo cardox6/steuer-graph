@@ -22,3 +22,6 @@ data/
 # OS / editor noise
 .DS_Store
 Thumbs.db
+
+# Per-call event logs, audio and subtitles for the talk (local only)
+recordings/
