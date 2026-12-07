@@ -23,7 +23,7 @@ npm --prefix stage install && npm --prefix stage run dev   # stage on http://loc
 
 If another API already holds :8000, start this one with `--port 8010` and point the stage at it with `STAGE_API=http://127.0.0.1:8010`. On Windows, set `$env:STAGE_API` before `npm run dev`.
 
-`http://localhost:5173` is the live view for rehearsals. It shows events as they arrive and adds a small grey raw transcript. `http://localhost:5173/?call=<call_id>` replays a recorded call.
+`http://localhost:5173` is the live view for rehearsals. It shows events as they arrive and adds a small grey raw transcript. Open it before the call starts and wait for the HUD to read `live`: a view that connects mid-call misses the events that came before it. A replay always has every event. `http://localhost:5173/?call=<call_id>` replays a recorded call.
 
 ## The two calls
 

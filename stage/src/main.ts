@@ -1,5 +1,6 @@
 import './style.css'
 import { applyDirection, carriedStatus, type Direction } from './direction'
+import { HopStrip, hopTracker } from './hops'
 import type { Point } from './motion'
 import { ReplayClock, dueEvents } from './replay'
 import { liveSource } from './sources'
@@ -32,10 +33,15 @@ function banner(text: string) {
 async function live(stage: Stage) {
   stage.load(await getJson<Snapshot>('/graph'))
   $('hud').textContent = 'live · connecting'
+  const hops = hopTracker(new HopStrip($('hops')))
   liveSource(
     (ev: StageEvent) => {
-      if (ev.type === 'call_started') getJson<Snapshot>('/graph').then((g) => stage.load(g))
+      if (ev.type === 'call_started') {
+        hops.reset()
+        getJson<Snapshot>('/graph').then((g) => stage.load(g))
+      }
       stage.handle(ev)
+      hops.push(ev)
       if ((ev.type === 'user_said' || ev.type === 'agent_said') && ev.text) {
         const line = document.createElement('div')
         line.textContent = `${ev.type === 'user_said' ? 'Anrufer' : 'Lena'}: ${ev.text}`
@@ -84,14 +90,17 @@ async function replay(stage: Stage, call: string) {
   const flashes = scheduleFlashes(events, lines ?? [], snapshot.nodes)
   let positions = saved ?? undefined
   let last = 0
+  const hops = hopTracker(new HopStrip($('hops')))
 
   /** Rebuild the view at call time t: fresh state from the snapshot, every earlier event applied without animation. */
   const rebuild = (t: number) => {
     if (stage.graph) positions = stage.graph.positions()
     stage.load(snapshot, { positions, carried, liveWords: false })
+    hops.reset()
     let camera: string[] | undefined
     for (const ev of events.filter((e) => e.t <= t).sort((a, b) => a.seq - b.seq)) {
       for (const e of stage.handle(ev, true, adjust)) if (e.kind === 'camera') camera = e.keys
+      hops.push(ev)
     }
     if (camera) stage.graph.fit(camera)
     last = t
@@ -110,10 +119,16 @@ async function replay(stage: Stage, call: string) {
     if (t < last) rebuild(t)
     else if (t - last > 1) {
       // a jump forward (arrow key, tab woke up): catch up without a burst of animation
-      for (const ev of dueEvents(events, last, t)) stage.handle(ev, true, adjust)
+      for (const ev of dueEvents(events, last, t)) {
+        stage.handle(ev, true, adjust)
+        hops.push(ev)
+      }
       last = t
     } else {
-      for (const ev of dueEvents(events, last, t)) stage.handle(ev, false, adjust)
+      for (const ev of dueEvents(events, last, t)) {
+        stage.handle(ev, false, adjust)
+        hops.push(ev)
+      }
       for (const f of flashes) if (f.t > last && f.t <= t) stage.apply({ kind: 'flash', key: f.key })
       last = t
     }
