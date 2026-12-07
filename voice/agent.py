@@ -7,7 +7,9 @@ Register with the LiveKit Cloud project for the browser demo:
 """
 
 import json
+import logging
 import os
+from collections.abc import Mapping
 
 import httpx
 from dotenv import load_dotenv
@@ -18,6 +20,44 @@ from livekit.plugins import openai
 load_dotenv()
 
 API_BASE = os.environ.get("STEUER_GRAPH_API", "http://127.0.0.1:8000")
+
+OPENAI_MODEL = "gpt-realtime-2"
+VOICE = "marin"
+AZURE_VARS = ("AZURE_OPENAI_DEPLOYMENT", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY")
+
+
+def _provider(env: Mapping[str, str]) -> str:
+    provider = (env.get("REALTIME_PROVIDER") or "openai").strip().lower()
+    if provider not in ("openai", "azure"):
+        raise ValueError(f"REALTIME_PROVIDER must be 'openai' or 'azure', got {provider!r}")
+    return provider
+
+
+def build_realtime_model(env: Mapping[str, str] | None = None) -> openai.realtime.RealtimeModel:
+    """Speech-to-speech model from REALTIME_PROVIDER: OpenAI (default) or Azure OpenAI.
+
+    Azure never falls back to OpenAI: missing settings stop the worker instead.
+    """
+    env = os.environ if env is None else env
+    if _provider(env) == "openai":
+        return openai.realtime.RealtimeModel(model=OPENAI_MODEL, voice=VOICE)
+    missing = [name for name in AZURE_VARS if not env.get(name, "").strip()]
+    if missing:
+        raise ValueError(f"REALTIME_PROVIDER=azure needs {', '.join(missing)} in .env")
+    return openai.realtime.RealtimeModel.with_azure(
+        azure_deployment=env["AZURE_OPENAI_DEPLOYMENT"].strip(),
+        azure_endpoint=env["AZURE_OPENAI_ENDPOINT"].strip(),
+        api_key=env["AZURE_OPENAI_API_KEY"].strip(),
+        voice=VOICE,
+    )
+
+
+def describe_provider(env: Mapping[str, str] | None = None) -> str:
+    """One line for the startup log, e.g. 'azure (deployment gpt-realtime-2)'."""
+    env = os.environ if env is None else env
+    if _provider(env) == "azure":
+        return f"azure (deployment {env.get('AZURE_OPENAI_DEPLOYMENT', '').strip()})"
+    return f"openai ({OPENAI_MODEL})"
 
 # Control token pattern: a tool result the LLM must act on
 # but never read aloud.
@@ -115,7 +155,7 @@ async def auflegen(context: RunContext) -> str:
 async def entrypoint(ctx: agents.JobContext) -> None:
     await ctx.connect()
     session = AgentSession(
-        llm=openai.realtime.RealtimeModel(model="gpt-realtime-2", voice="marin"),
+        llm=build_realtime_model(),
     )
     await session.start(
         room=ctx.room,
@@ -133,4 +173,9 @@ if __name__ == "__main__":
     # No agent_name: automatic dispatch — the agent joins every new room in
     # the (dedicated, demo-only) LiveKit project. Keeps the hosted Agents
     # Playground working without a dispatch rule.
+    # Fail on a bad provider config here, before the worker registers,
+    # not when the first call arrives.
+    build_realtime_model()
+    logging.basicConfig(level=logging.INFO)
+    logging.getLogger("steuer-graph").info("Realtime provider: %s", describe_provider())
     agents.cli.run_app(agents.WorkerOptions(entrypoint_fnc=entrypoint))
