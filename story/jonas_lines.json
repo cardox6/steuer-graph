@@ -1,0 +1,15 @@
+{
+  "call1": [
+    {"de": "Hallo, hier ist Jonas Brückner.", "en": "Hi, this is Jonas Brückner.", "cue": "name"},
+    {"de": "Ich wollte mal hören, wie es um meine Steuererklärung für 2025 steht.", "en": "I wanted to check where my 2025 tax return stands.", "cue": "status_abfragen; Lena mentions the invoice from the earlier call"},
+    {"de": "Ja, genau, die Rechnung fürs Badezimmer. Bringt die mir eigentlich überhaupt etwas?", "en": "Right, the bathroom invoice. Is it actually worth anything to me?", "cue": "paragraph_erklaeren 35a"},
+    {"de": "Gut zu wissen. Und meine Fahrten zur Arbeit, zählen die auch?", "en": "Good to know. And my commute to work, does that count too?", "cue": "commute proof missing, § 9"},
+    {"de": "Okay, dann schicke ich Ihnen beides. Bis wann brauchen Sie das?", "en": "Okay, I'll send you both. When do you need them by?", "cue": "deadlines"},
+    {"de": "Alles klar, vielen Dank. Tschüss!", "en": "Got it, thanks a lot. Bye!", "cue": "anruf_protokollieren, node drops in"}
+  ],
+  "call2": [
+    {"de": "Hallo, Jonas Brückner nochmal.", "en": "Hi, Jonas Brückner again.", "cue": "name"},
+    {"de": "Ich hatte Ihnen beim letzten Mal versprochen, alles zu schicken. Ist es angekommen?", "en": "Last time I promised to send everything. Has it arrived?", "cue": "status read: call-1 node glows, B004 green, B005 red"},
+    {"de": "Oh, den Fahrtkostennachweis schicke ich heute noch. Danke, tschüss!", "en": "Oh, I'll send the commute proof today. Thanks, bye!", "cue": "anruf_protokollieren"}
+  ]
+}
