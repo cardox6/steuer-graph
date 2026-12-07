@@ -57,6 +57,9 @@ export function createGraph(container: HTMLElement, snapshot: Snapshot, position
   const nvl = new NVL(container, snapshot.nodes.map(toNode), snapshot.rels.map(toRel), {
     renderer: 'canvas',
     disableTelemetry: true,
+    // NVL's layout workers fail to load under Vite (dagre is CommonJS); the
+    // synchronous fallback gives the same layout and ~170 nodes cost nothing.
+    disableWebWorkers: true,
     layout: positions ? 'free' : 'forceDirected',
     minZoom: 0.05,
     maxZoom: 6,
