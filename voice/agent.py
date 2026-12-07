@@ -6,10 +6,12 @@ Register with the LiveKit Cloud project for the browser demo:
   uv run python voice/agent.py dev
 """
 
+import asyncio
 import json
 import os
 import sys
 from collections.abc import Mapping
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
@@ -133,14 +135,53 @@ Nach anruf_protokollieren: verabschiede dich in einem kurzen Satz. Das Gespräch
 """
 
 
-async def _get(path: str) -> str:
+# A caller waits at most this long for any tool; then Lena apologizes instead
+# of leaving silence on the line.
+TOOL_TIMEOUT_S = 8.0
+
+ZEITLIMIT = (
+    "[STEUERUNG – NICHT VORLESEN] Die Abfrage dauert gerade zu lange. "
+    "Entschuldige dich kurz, sag, dass das System gerade langsam ist, und biete "
+    "einen Rückruf durch eine Kollegin an."
+)
+
+
+@dataclass
+class CallState:
+    """Per-call data the tools read from RunContext.userdata."""
+
+    call_id: str | None = None
+
+
+async def _api(
+    context: RunContext, tool: str, args: dict, method: str, path: str, json: dict | None = None
+) -> httpx.Response:
+    """The one way tools reach the API: whole request under TOOL_TIMEOUT_S.
+
+    Sends X-Call-Id so the API can file its query events under this call.
+    Raises TimeoutError or httpx.HTTPError; callers turn those into control text.
+    """
+    call_id = getattr(context.userdata, "call_id", None)
+    headers = {"X-Call-Id": call_id} if call_id else None
+
+    async def request() -> httpx.Response:
+        async with httpx.AsyncClient(timeout=TOOL_TIMEOUT_S) as client:
+            if method == "GET":
+                return await client.get(f"{API_BASE}{path}", headers=headers)
+            return await client.post(f"{API_BASE}{path}", json=json, headers=headers)
+
+    return await asyncio.wait_for(request(), TOOL_TIMEOUT_S)
+
+
+async def _get(context: RunContext, tool: str, args: dict, path: str) -> str:
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(f"{API_BASE}{path}")
+        resp = await _api(context, tool, args, "GET", path)
         if resp.status_code == 404:
             return FEHLER
         resp.raise_for_status()
         return resp.text
+    except TimeoutError:
+        return ZEITLIMIT
     except httpx.HTTPError:
         return FEHLER
 
@@ -148,25 +189,25 @@ async def _get(path: str) -> str:
 @function_tool()
 async def status_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert den vollständigen Fallstatus eines Mandanten: Fälle, Belege, Fristen, relevante EStG-Paragraphen und die letzten Anrufe. `mandant` ist der Name oder die Mandanten-ID, wie der Anrufer sich vorgestellt hat."""
-    return await _get(f"/status/{mandant}")
+    return await _get(context, "status_abfragen", {"mandant": mandant}, f"/status/{mandant}")
 
 
 @function_tool()
 async def fehlende_belege(context: RunContext, mandant: str) -> str:
     """Liefert nur die noch fehlenden Belege eines Mandanten samt zugehöriger Fristen. Für die Frage "Was fehlt noch?"."""
-    return await _get(f"/missing/{mandant}")
+    return await _get(context, "fehlende_belege", {"mandant": mandant}, f"/missing/{mandant}")
 
 
 @function_tool()
 async def paragraph_erklaeren(context: RunContext, paragraph: str) -> str:
     """Liefert Kontext zu einem EStG-Paragraphen: Thema, Zitierbeziehungen und betroffene Fälle. `paragraph` ist die Nummer, zum Beispiel "9" oder "35a"."""
-    return await _get(f"/why/{paragraph}")
+    return await _get(context, "paragraph_erklaeren", {"paragraph": paragraph}, f"/why/{paragraph}")
 
 
 @function_tool()
 async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert die Zusammenfassungen der letzten Anrufe dieses Mandanten bei der Kanzlei, neueste zuerst. Nutze dieses Werkzeug bei Fragen zu früheren Gesprächen, zum Beispiel "Was hatten wir beim letzten Anruf besprochen?"."""
-    raw = await _get(f"/status/{mandant}")
+    raw = await _get(context, "letzte_anrufe_abfragen", {"mandant": mandant}, f"/status/{mandant}")
     if raw.startswith("[STEUERUNG"):
         return raw
     try:
@@ -181,15 +222,12 @@ async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
 @function_tool()
 async def anruf_protokollieren(context: RunContext, mandant: str, zusammenfassung: str) -> str:
     """Speichert am Gesprächsende eine einzeilige deutsche Zusammenfassung dieses Anrufs für den Mandanten. Vor der Verabschiedung genau einmal aufrufen."""
+    body = {"mandant": mandant, "zusammenfassung": zusammenfassung}
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(
-                f"{API_BASE}/interaction",
-                json={"mandant": mandant, "zusammenfassung": zusammenfassung},
-            )
+        resp = await _api(context, "anruf_protokollieren", body, "POST", "/interaction", json=body)
         resp.raise_for_status()
         antwort = "[STEUERUNG – NICHT VORLESEN] Zusammenfassung gespeichert. Verabschiede dich freundlich."
-    except httpx.HTTPError:
+    except (TimeoutError, httpx.HTTPError):
         antwort = "[STEUERUNG – NICHT VORLESEN] Speichern fehlgeschlagen; trotzdem freundlich verabschieden."
     _auflegen_nach_dieser_antwort(context)
     return antwort
@@ -211,6 +249,7 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     await ctx.connect()
     session = AgentSession(
         llm=build_realtime_model(),
+        userdata=CallState(),
     )
     await session.start(
         room=ctx.room,

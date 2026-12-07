@@ -4,60 +4,15 @@ instead of relying on the model to call a hang-up tool (gpt-realtime-mini said
 
 import asyncio
 
-import httpx
 import pytest
 
+from tests.fakes import FakeContext, fake_client
 from voice import agent
-
-
-class FakeSpeech:
-    def __init__(self):
-        self.callbacks = []
-
-    def add_done_callback(self, cb):
-        self.callbacks.append(cb)
-
-
-class FakeContext:
-    def __init__(self):
-        self.speech_handle = FakeSpeech()
-
-
-class FakeJob:
-    def __init__(self):
-        self.reasons = []
-
-    def shutdown(self, reason=""):
-        self.reasons.append(reason)
-
-
-def _fake_client(status: int):
-    class FakeClient:
-        def __init__(self, *a, **kw):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        async def post(self, url, json):
-            return httpx.Response(status, request=httpx.Request("POST", url))
-
-    return FakeClient
-
-
-@pytest.fixture()
-def job(monkeypatch):
-    j = FakeJob()
-    monkeypatch.setattr(agent, "get_job_context", lambda: j)
-    return j
 
 
 @pytest.mark.parametrize("status", [201, 500])
 def test_call_ends_after_goodbye_whether_or_not_saving_worked(monkeypatch, job, status):
-    monkeypatch.setattr(agent.httpx, "AsyncClient", _fake_client(status))
+    monkeypatch.setattr(agent.httpx, "AsyncClient", fake_client(status))
     ctx = FakeContext()
 
     result = asyncio.run(agent.anruf_protokollieren(ctx, mandant="M002", zusammenfassung="Test."))
