@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -169,8 +170,22 @@ async def post_event(event: EventIn):
     return {"ok": True}
 
 
+def _local_origin(origin: str | None) -> bool:
+    """Browsers send Origin on WebSockets but apply no CORS to them, so check it here.
+
+    No Origin means a non-browser client (tests, scripts) on this machine.
+    """
+    if origin is None:
+        return True
+    host = urlsplit(origin).hostname or ""
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
 @app.websocket("/ws")
 async def ws(socket: WebSocket):
+    if not _local_origin(socket.headers.get("origin")):
+        await socket.close(code=1008)  # policy violation: only the local stage may listen
+        return
     await socket.accept()
     q = app.state.feed.subscribe()
     try:

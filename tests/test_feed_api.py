@@ -97,3 +97,17 @@ def test_logged_call_writes_node_event(client):
     finally:
         with GraphDatabase.driver(os.environ["NEO4J_URI"], auth=(os.environ["NEO4J_USERNAME"], os.environ["NEO4J_PASSWORD"])) as d:
             d.execute_query("MATCH (i:Interaction {id:$id}) DETACH DELETE i", id=iid, database_=os.environ.get("NEO4J_DATABASE"))
+
+
+def test_websocket_refuses_foreign_web_pages(client):
+    # Browsers don't apply CORS to WebSockets: a page from another site must not read the feed.
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws", headers={"Origin": "https://evil.example"}) as ws:
+            ws.receive_json()
+
+
+def test_websocket_accepts_the_local_stage(client):
+    with client.websocket_connect("/ws", headers={"Origin": "http://localhost:5173"}) as ws:
+        _start(client)
+        assert ws.receive_json()["type"] == "call_started"
