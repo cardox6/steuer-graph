@@ -2,16 +2,18 @@
 
 ## Pre-flight (5 min before)
 
-1. **Aura awake?** AuraDB Free pauses after days of inactivity — check
-   [console.neo4j.io](https://console.neo4j.io): Instance-NESSA must say RUNNING
-   (resume takes ~1 min if paused).
+1. **Aura running?** The graph is an AuraDB Professional trial instance on
+   Azure. Check [console.neo4j.io](https://console.neo4j.io) says RUNNING. The
+   trial ends 14 days after it started (around 21 Dec 2026) and can be extended
+   once by 7 days. If the instance is ever lost, rebuild it in about a minute:
+   `uv run python seed/run_seed.py`, then `uv run python ingest/parse_estg.py`.
 2. Start everything: `.\demo.ps1` — API window opens, agent registers
    ("registered worker" in the log). Check the `Realtime provider: ...` line
    above it says the provider you meant (`azure` or `openai`, set by
    `REALTIME_PROVIDER` in `.env`).
 3. Open [agents-playground.livekit.io](https://agents-playground.livekit.io),
    sign in, select the demo project. Don't connect yet.
-4. Second browser tab: Aura console → **Query**, database `67f62912`.
+4. Second browser tab: Aura console → **Query**, database `neo4j`.
 5. Fresh memory slate: `uv run python scripts/reset_demo.py` — deletes all
    agent-written Interactions from rehearsals, keeps the seeded story, so
    Call 2's "last call" is exactly the Call 1 the judges just watched.
@@ -57,7 +59,8 @@ Top rows: both of today's calls, written by the agent.
 
 ## Neo4j tools actually used
 
-- **AuraDB Free** — managed Neo4j instance (`67f62912`), EU-hosted.
+- **AuraDB Professional (trial) on Azure** — managed Neo4j instance. (The
+  hackathon version ran on AuraDB Free.)
 - **Cypher** — parameterized queries only; idempotent `MERGE` seed with
   uniqueness constraints; `randomUUID()` / `datetime()` for write-back.
 - **neo4j Python driver v6** — sync (`GraphDatabase`) for seed/ingest,
@@ -83,11 +86,11 @@ next step.
 ## Showing the graph in the Neo4j UI
 
 Aura console → left nav **Studio → Query** (make sure the database dropdown
-says `67f62912`). Run these in order; click the **graph** view toggle for
+says `neo4j`). Run these in order; click the **graph** view toggle for
 each:
 
 ```cypher
-// 1. The whole story in one picture: memory ← client → case → law (14 paths)
+// 1. The whole story in one picture: memory ← client → case → law (10 paths with the seeded calls; more after each demo call)
 MATCH p = (:Interaction)<-[:CALLED]-(:Mandant)-[:HAT_FALL]->(:Fall)-[:GOVERNED_BY]->(:Paragraph)
 RETURN p LIMIT 50
 ```
