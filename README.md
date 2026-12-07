@@ -157,7 +157,7 @@ uv run python scripts/reset_demo.py    # delete agent-written calls, keep the 5 
 | `GET` | `/why/{paragraph}` | a section's title and spoken label, the sections it cites and is cited by, and the cases it governs. Takes `9` or `§ 9`. 404 if it's not in the graph. |
 | `POST` | `/interaction` | stores `{"mandant", "zusammenfassung"}` as an `Interaction` node with a `CALLED` edge. 201 with both ids, 404 if no client matches. |
 
-`{mandant}` can be a client id (`M002`) or part of the name, matched case-insensitively, so the agent can pass what it heard. For example, from the seed data:
+`{mandant}` can be a client id (`M002`) or part of the name, matched ignoring case and umlaut spelling (`Brückner`, `Bruckner` and `Brueckner` all match), so the agent can pass what it heard. For example, from the seed data:
 
 ```bash
 curl http://127.0.0.1:8000/missing/M002
