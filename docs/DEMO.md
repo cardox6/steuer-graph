@@ -6,7 +6,9 @@
    [console.neo4j.io](https://console.neo4j.io): Instance-NESSA must say RUNNING
    (resume takes ~1 min if paused).
 2. Start everything: `.\demo.ps1` — API window opens, agent registers
-   ("registered worker" in the log).
+   ("registered worker" in the log). Check the `Realtime provider: ...` line
+   above it says the provider you meant (`azure` or `openai`, set by
+   `REALTIME_PROVIDER` in `.env`).
 3. Open [agents-playground.livekit.io](https://agents-playground.livekit.io),
    sign in, select the demo project. Don't connect yet.
 4. Second browser tab: Aura console → **Query**, database `67f62912`.
