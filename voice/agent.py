@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from dotenv import load_dotenv
@@ -216,6 +216,18 @@ async def _api(
             reporter.emit("tool_done", tool=tool, ms=round((time.monotonic() - t0) * 1000), outcome=outcome)
 
 
+def _segment(value: str) -> str:
+    """One URL path segment from a model-chosen argument.
+
+    The model fills tool arguments from what the caller says, so a value like
+    "../calls/<id>/events" must not climb out of the tool's route: httpx would
+    collapse the dot segments and reach another call's transcript. Every reserved
+    character is escaped, and so are the dots of a bare "." or "..", which quote() keeps.
+    """
+    seg = quote(value, safe="")
+    return seg.replace(".", "%2E") if seg in (".", "..") else seg
+
+
 async def _get(context: RunContext, tool: str, args: dict, path: str) -> str:
     try:
         resp = await _api(context, tool, args, "GET", path)
@@ -232,25 +244,25 @@ async def _get(context: RunContext, tool: str, args: dict, path: str) -> str:
 @function_tool()
 async def status_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert den vollständigen Fallstatus eines Mandanten: Fälle, Belege, Fristen, relevante EStG-Paragraphen und die letzten Anrufe. `mandant` ist der Name oder die Mandanten-ID, wie der Anrufer sich vorgestellt hat."""
-    return await _get(context, "status_abfragen", {"mandant": mandant}, f"/status/{mandant}")
+    return await _get(context, "status_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
 
 
 @function_tool()
 async def fehlende_belege(context: RunContext, mandant: str) -> str:
     """Liefert nur die noch fehlenden Belege eines Mandanten samt zugehöriger Fristen. Für die Frage "Was fehlt noch?"."""
-    return await _get(context, "fehlende_belege", {"mandant": mandant}, f"/missing/{mandant}")
+    return await _get(context, "fehlende_belege", {"mandant": mandant}, f"/missing/{_segment(mandant)}")
 
 
 @function_tool()
 async def paragraph_erklaeren(context: RunContext, paragraph: str) -> str:
     """Liefert Kontext zu einem EStG-Paragraphen: Thema, Zitierbeziehungen und betroffene Fälle. `paragraph` ist die Nummer, zum Beispiel "9" oder "35a"."""
-    return await _get(context, "paragraph_erklaeren", {"paragraph": paragraph}, f"/why/{paragraph}")
+    return await _get(context, "paragraph_erklaeren", {"paragraph": paragraph}, f"/why/{_segment(paragraph)}")
 
 
 @function_tool()
 async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert die Zusammenfassungen der letzten Anrufe dieses Mandanten bei der Kanzlei, neueste zuerst. Nutze dieses Werkzeug bei Fragen zu früheren Gesprächen, zum Beispiel "Was hatten wir beim letzten Anruf besprochen?"."""
-    raw = await _get(context, "letzte_anrufe_abfragen", {"mandant": mandant}, f"/status/{mandant}")
+    raw = await _get(context, "letzte_anrufe_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
     if raw.startswith("[STEUERUNG"):
         return raw
     try:
