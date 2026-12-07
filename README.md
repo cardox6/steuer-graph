@@ -126,7 +126,7 @@ uv run uvicorn app.main:app --reload   # http://127.0.0.1:8000, OpenAPI docs at 
 Choose the speech model in `.env`:
 
 - `REALTIME_PROVIDER=openai` (the default) uses `OPENAI_API_KEY`.
-- `REALTIME_PROVIDER=azure` uses a Realtime deployment on Azure OpenAI: deploy `gpt-realtime-2` or a newer `gpt-realtime-*` in Microsoft Foundry (Sweden Central or France Central keep it in the EU), then set `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`. If any of them is missing the agent stops at startup and names it; it never falls back to OpenAI on its own.
+- `REALTIME_PROVIDER=azure` uses a Realtime deployment on Azure OpenAI: deploy a `gpt-realtime-*` model in Microsoft Foundry, then set `AZURE_OPENAI_ENDPOINT` (the resource endpoint, not the deployment's Target URI), `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`. To keep processing in the EU, use a Data Zone Standard (EU) deployment in Sweden Central or France Central; at the time of writing that offers `gpt-realtime-2.1` and `gpt-realtime-1.5`. A Global Standard deployment (which is how `gpt-realtime-2` is offered there) may process requests outside the EU. If any of them is missing the agent stops at startup and names it; it never falls back to OpenAI on its own.
 
 The agent logs `Realtime provider: ...` at startup so you can see which one is running.
 
