@@ -24,7 +24,7 @@ flowchart LR
     browser(["Browser<br/>LiveKit Agents Playground"])
     terminal(["Terminal<br/>console mode"])
     lk["LiveKit Cloud"]
-    agent["voice/agent.py<br/>OpenAI Realtime<br/>6 fixed tools"]
+    agent["voice/agent.py<br/>OpenAI or Azure OpenAI Realtime<br/>6 fixed tools"]
     api["app/main.py<br/>FastAPI"]
     queries["app/queries.py<br/>4 parameterized<br/>Cypher queries"]
     db[("Neo4j AuraDB")]
@@ -41,7 +41,7 @@ flowchart LR
     estg -.->|build time| db
 ```
 
-The voice agent runs on LiveKit Agents with OpenAI Realtime (`gpt-realtime-2`, speech to speech). Its tools don't talk to Neo4j directly: they call the FastAPI app over HTTP, and all Cypher lives in `app/queries.py`. The API keeps one async Neo4j driver for the whole process; the seed and ingest scripts use the sync driver.
+The voice agent runs on LiveKit Agents with a Realtime speech-to-speech model, either OpenAI's (`gpt-realtime-2`) or the same model family deployed on Azure OpenAI in Microsoft Foundry. `REALTIME_PROVIDER` picks one; the tools, prompt and graph don't change. Its tools don't talk to Neo4j directly: they call the FastAPI app over HTTP, and all Cypher lives in `app/queries.py`. The API keeps one async Neo4j driver for the whole process; the seed and ingest scripts use the sync driver.
 
 ## Graph model
 
@@ -102,10 +102,10 @@ The rest:
 
 ## Setup and run
 
-You need Python 3.12+, [uv](https://docs.astral.sh/uv/), a Neo4j AuraDB instance (the free tier is enough), and for the voice layer a LiveKit Cloud project and an OpenAI API key.
+You need Python 3.12+, [uv](https://docs.astral.sh/uv/), a Neo4j AuraDB instance (the free tier is enough), and for the voice layer a LiveKit Cloud project and either an OpenAI API key or an Azure OpenAI Realtime deployment.
 
 ```bash
-cp .env.example .env   # Aura credentials from the credentials download; LiveKit + OpenAI keys for the voice layer
+cp .env.example .env   # Aura credentials from the credentials download; LiveKit + OpenAI or Azure OpenAI keys for the voice layer
 uv sync
 ```
 
@@ -122,6 +122,13 @@ Run the API:
 ```bash
 uv run uvicorn app.main:app --reload   # http://127.0.0.1:8000, OpenAPI docs at /docs
 ```
+
+Choose the speech model in `.env`:
+
+- `REALTIME_PROVIDER=openai` (the default) uses `OPENAI_API_KEY`.
+- `REALTIME_PROVIDER=azure` uses a Realtime deployment on Azure OpenAI: deploy a `gpt-realtime-*` model in Microsoft Foundry, then set `AZURE_OPENAI_ENDPOINT` (the resource endpoint, not the deployment's Target URI), `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`. To keep processing in the EU, use a Data Zone Standard (EU) deployment in Sweden Central or France Central; at the time of writing that offers `gpt-realtime-2.1` and `gpt-realtime-1.5`. A Global Standard deployment (which is how `gpt-realtime-2` is offered there) may process requests outside the EU. If any of them is missing the agent stops at startup and names it; it never falls back to OpenAI on its own.
+
+The agent logs `Realtime provider: ...` at startup so you can see which one is running.
 
 Run the voice agent (the API has to be running):
 

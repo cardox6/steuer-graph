@@ -2,7 +2,7 @@
   "servers": {
     "aura-mcp": {
       "type": "http",
-      "url": "https://67f62912.mcp-instances.neo4j.io"
+      "url": "https://297229d7.mcp-instances.neo4j.io"
     },
     "neo4j-graphacademy": {
       "type": "http",

@@ -8,6 +8,9 @@ Register with the LiveKit Cloud project for the browser demo:
 
 import json
 import os
+import sys
+from collections.abc import Mapping
+from urllib.parse import urlsplit
 
 import httpx
 from dotenv import load_dotenv
@@ -18,6 +21,73 @@ from livekit.plugins import openai
 load_dotenv()
 
 API_BASE = os.environ.get("STEUER_GRAPH_API", "http://127.0.0.1:8000")
+
+OPENAI_MODEL = "gpt-realtime-2"
+VOICE = "marin"
+AZURE_VARS = ("AZURE_OPENAI_DEPLOYMENT", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY")
+
+
+def _provider(env: Mapping[str, str]) -> str:
+    provider = (env.get("REALTIME_PROVIDER") or "openai").strip().lower()
+    if provider not in ("openai", "azure"):
+        raise ValueError(f"REALTIME_PROVIDER must be 'openai' or 'azure', got {provider!r}")
+    return provider
+
+
+def _check_azure_endpoint(endpoint: str) -> None:
+    """The plugin appends /openai/... itself, so only a bare https resource URL works.
+
+    Catches the .env.example placeholder and the Target URI / v1 URL that the
+    Foundry deployment page shows, which would otherwise fail on the first call.
+    """
+    url = urlsplit(endpoint)
+    host = url.hostname or ""
+    if url.scheme != "https" or not host or "<" in endpoint or url.path not in ("", "/") or url.query:
+        raise ValueError(
+            "AZURE_OPENAI_ENDPOINT must be the resource endpoint from 'Keys and Endpoint', "
+            f"like https://<resource>.openai.azure.com — not a Target URI; got {endpoint!r}"
+        )
+
+
+def build_realtime_model(env: Mapping[str, str] | None = None) -> openai.realtime.RealtimeModel:
+    """Speech-to-speech model from REALTIME_PROVIDER: OpenAI (default) or Azure OpenAI.
+
+    Azure never falls back to OpenAI: missing settings stop the worker instead.
+    """
+    env = os.environ if env is None else env
+    if _provider(env) == "openai":
+        api_key = env.get("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            raise ValueError("REALTIME_PROVIDER=openai needs OPENAI_API_KEY in .env")
+        return openai.realtime.RealtimeModel(model=OPENAI_MODEL, voice=VOICE, api_key=api_key)
+    missing = [name for name in AZURE_VARS if not env.get(name, "").strip()]
+    if missing:
+        raise ValueError(f"REALTIME_PROVIDER=azure needs {', '.join(missing)} in .env")
+    _check_azure_endpoint(env["AZURE_OPENAI_ENDPOINT"].strip())
+    return openai.realtime.RealtimeModel.with_azure(
+        azure_deployment=env["AZURE_OPENAI_DEPLOYMENT"].strip(),
+        azure_endpoint=env["AZURE_OPENAI_ENDPOINT"].strip(),
+        api_key=env["AZURE_OPENAI_API_KEY"].strip(),
+        voice=VOICE,
+    )
+
+
+def describe_provider(env: Mapping[str, str] | None = None) -> str:
+    """One line for the startup log, e.g. 'azure (deployment gpt-realtime-2)'."""
+    env = os.environ if env is None else env
+    if _provider(env) == "azure":
+        return f"azure (deployment {env.get('AZURE_OPENAI_DEPLOYMENT', '').strip()})"
+    return f"openai ({OPENAI_MODEL})"
+
+
+def startup_check(env: Mapping[str, str] | None = None) -> str:
+    """Validate the provider config before the worker registers; return the line to show.
+
+    Leaves logging alone: LiveKit's CLI installs its own root handler, and a
+    second one would print every log line twice.
+    """
+    build_realtime_model(env)
+    return f"Realtime provider: {describe_provider(env)}"
 
 # Control token pattern: a tool result the LLM must act on
 # but never read aloud.
@@ -115,7 +185,7 @@ async def auflegen(context: RunContext) -> str:
 async def entrypoint(ctx: agents.JobContext) -> None:
     await ctx.connect()
     session = AgentSession(
-        llm=openai.realtime.RealtimeModel(model="gpt-realtime-2", voice="marin"),
+        llm=build_realtime_model(),
     )
     await session.start(
         room=ctx.room,
@@ -133,4 +203,7 @@ if __name__ == "__main__":
     # No agent_name: automatic dispatch — the agent joins every new room in
     # the (dedicated, demo-only) LiveKit project. Keeps the hosted Agents
     # Playground working without a dispatch rule.
+    # Fail on a bad provider config here, before the worker registers,
+    # not when the first call arrives.
+    print(startup_check(), file=sys.stderr)
     agents.cli.run_app(agents.WorkerOptions(entrypoint_fnc=entrypoint))
