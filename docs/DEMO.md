@@ -26,7 +26,7 @@ Connect in the playground. Lena greets you and asks for your name.
 |---|---|
 | "Jonas Brückner" | name → `$mandant` parameter, nothing else |
 | "Wie ist der Stand meiner Steuererklärung?" | `status_abfragen` → `GET /status/…` |
-| "Was fehlt denn noch?" | `fehlende_belege` → `GET /missing/…` — Handwerkerrechnung, Fahrtkosten, Frist 30.09. |
+| "Was fehlt denn noch?" | `fehlende_belege` → `GET /missing/…` — Handwerkerrechnung, Fahrtkosten, Frist 1. März 2027, Belege bis 15. Januar |
 | "Warum ist Paragraph fünfunddreißig a für mich relevant?" | `paragraph_erklaeren` → `GET /why/35a` — legal subgraph on stage |
 | "Danke, tschüss." | `anruf_protokollieren` writes the summary; Lena says goodbye and the code ends the call once it has played |
 

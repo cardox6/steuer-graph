@@ -81,13 +81,17 @@ WITH b, row
 MATCH (f:Fall {id: row.fall})
 MERGE (f)-[:HAT_BELEG]->(b);
 
-// ---------- 5 Fristen ----------
+// ---------- 6 Fristen ----------
 UNWIND [
-  {id: 'FR01', fall: 'F002', art: 'Abgabefrist ESt 2025',        datum: date('2026-09-30')},
-  {id: 'FR02', fall: 'F005', art: 'Abgabefrist ESt 2025',        datum: date('2026-09-30')},
+  // Advised taxpayers file the 2025 return by end of Feb 2027 (§ 149 Abs. 3 AO),
+  // 28 Feb 2027 is a Sunday, so the deadline moves to 1 March (§ 108 Abs. 3 AO).
+  {id: 'FR01', fall: 'F002', art: 'Abgabefrist ESt 2025',        datum: date('2027-03-01')},
+  {id: 'FR02', fall: 'F005', art: 'Abgabefrist ESt 2025',        datum: date('2027-03-01')},
   {id: 'FR03', fall: 'F008', art: 'USt-Voranmeldung Q2',         datum: date('2026-09-10')},
   {id: 'FR04', fall: 'F014', art: 'Einspruchsfrist',             datum: date('2026-09-05')},
-  {id: 'FR05', fall: 'F009', art: 'Nachreichung Belege',         datum: date('2026-09-15')}
+  {id: 'FR05', fall: 'F009', art: 'Nachreichung Belege',         datum: date('2026-09-15')},
+  // Office-internal hand-in date, so the documents arrive in time for the legal deadline.
+  {id: 'FR06', fall: 'F002', art: 'Belege an Kanzlei',           datum: date('2027-01-15')}
 ] AS row
 MERGE (fr:Frist {id: row.id})
 SET fr.art = row.art, fr.datum = row.datum
@@ -141,9 +145,9 @@ SET p.kurzname = row.kurzname;
 
 // ---------- Interactions: caller memory ----------
 UNWIND [
-  {id: 'I001', mandant: 'M002', datum: datetime('2026-08-18T10:12:00'), zusammenfassung: 'Fragte nach Status der ESt-Erklärung; Handwerkerrechnung und Fahrtkostennachweis angefordert.'},
-  {id: 'I002', mandant: 'M005', datum: datetime('2026-08-20T14:35:00'), zusammenfassung: 'Krankenkassennachweis fehlt noch; Frist 30.09. genannt.'},
-  {id: 'I003', mandant: 'M002', datum: datetime('2026-08-24T09:05:00'), zusammenfassung: 'Handwerkerrechnung angekündigt, per Post diese Woche.'},
+  {id: 'I001', mandant: 'M002', datum: datetime('2026-11-16T10:12:00'), zusammenfassung: 'Fragte nach Status der ESt-Erklärung; Handwerkerrechnung und Fahrtkostennachweis angefordert.'},
+  {id: 'I002', mandant: 'M005', datum: datetime('2026-11-20T14:35:00'), zusammenfassung: 'Krankenkassennachweis fehlt noch; Abgabefrist 01.03.2027 genannt.'},
+  {id: 'I003', mandant: 'M002', datum: datetime('2026-11-27T09:05:00'), zusammenfassung: 'Handwerkerrechnung angekündigt, per Post diese Woche.'},
   {id: 'I004', mandant: 'M007', datum: datetime('2026-08-15T11:47:00'), zusammenfassung: 'Erklärung eingereicht, Bescheid steht aus.'},
   {id: 'I005', mandant: 'M009', datum: datetime('2026-08-22T16:20:00'), zusammenfassung: 'Erinnerung: Lohnsteuerbescheinigung und Nebenkostenabrechnung bis 15.09. nachreichen.'}
 ] AS row
