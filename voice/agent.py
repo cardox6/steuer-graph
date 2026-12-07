@@ -1,4 +1,4 @@
-"""steuer-graph voice agent — LiveKit + OpenAI Realtime.
+"""steuer-graph voice agent — LiveKit + a Realtime speech model (OpenAI or Azure OpenAI).
 
 Terminal dev loop (mic in the terminal, no LiveKit Cloud needed):
   uv run python voice/agent.py console
@@ -10,8 +10,11 @@ import asyncio
 import json
 import os
 import sys
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -22,9 +25,13 @@ from livekit.plugins import openai
 from openai.types.realtime import AudioTranscription
 from openai.types.realtime.realtime_audio_input_turn_detection import SemanticVad
 
+from voice.feed import Reporter, attach, make_call_id, save_recording
+
 load_dotenv()
 
 API_BASE = os.environ.get("STEUER_GRAPH_API", "http://127.0.0.1:8000")
+# Shared with the API (same machine): each call's events, audio and subtitles.
+RECORDINGS_DIR = Path(os.environ.get("RECORDINGS_DIR", "recordings"))
 
 OPENAI_MODEL = "gpt-realtime-2"
 VOICE = "marin"
@@ -151,6 +158,7 @@ class CallState:
     """Per-call data the tools read from RunContext.userdata."""
 
     call_id: str | None = None
+    reporter: Reporter | None = None
 
 
 async def _api(
@@ -161,7 +169,9 @@ async def _api(
     Sends X-Call-Id so the API can file its query events under this call.
     Raises TimeoutError or httpx.HTTPError; callers turn those into control text.
     """
-    call_id = getattr(context.userdata, "call_id", None)
+    state = context.userdata
+    call_id = getattr(state, "call_id", None)
+    reporter = getattr(state, "reporter", None)
     headers = {"X-Call-Id": call_id} if call_id else None
 
     async def request() -> httpx.Response:
@@ -170,7 +180,20 @@ async def _api(
                 return await client.get(f"{API_BASE}{path}", headers=headers)
             return await client.post(f"{API_BASE}{path}", json=json, headers=headers)
 
-    return await asyncio.wait_for(request(), TOOL_TIMEOUT_S)
+    if reporter:
+        reporter.emit("tool_started", tool=tool, args=args)
+    t0 = time.monotonic()
+    outcome = "error"
+    try:
+        resp = await asyncio.wait_for(request(), TOOL_TIMEOUT_S)
+        outcome = "ok" if resp.status_code < 400 else "not_found" if resp.status_code == 404 else "error"
+        return resp
+    except TimeoutError:
+        outcome = "timeout"
+        raise
+    finally:
+        if reporter:
+            reporter.emit("tool_done", tool=tool, ms=round((time.monotonic() - t0) * 1000), outcome=outcome)
 
 
 async def _get(context: RunContext, tool: str, args: dict, path: str) -> str:
@@ -245,18 +268,45 @@ def _auflegen_nach_dieser_antwort(context: RunContext) -> None:
 TOOLS = [status_abfragen, fehlende_belege, paragraph_erklaeren, letzte_anrufe_abfragen, anruf_protokollieren]
 
 
+server = agents.AgentServer()
+
+
+async def on_session_end(ctx: agents.JobContext) -> None:
+    """Keep the call recording next to its event log, then flush the feed."""
+    state: CallState | None = ctx.proc.userdata.get("call")
+    if not state or not state.call_id:
+        return
+    try:
+        save_recording(ctx.make_session_report(), RECORDINGS_DIR / state.call_id)
+    except Exception:  # noqa: BLE001 — never fail the job over the recording
+        print(f"Could not save the recording for {state.call_id}", file=sys.stderr)
+    if state.reporter:
+        await state.reporter.aclose()
+
+
+# No agent_name: automatic dispatch — the agent joins every new room in the
+# (dedicated, demo-only) LiveKit project. Keeps the hosted Agents Playground
+# working without a dispatch rule.
+@server.rtc_session(on_session_end=on_session_end)
 async def entrypoint(ctx: agents.JobContext) -> None:
     await ctx.connect()
+    call_id = make_call_id(ctx.room.name, datetime.now())
+    state = CallState(call_id=call_id, reporter=Reporter(call_id, API_BASE))
+    ctx.proc.userdata["call"] = state
+    state.reporter.emit("call_started", provider=describe_provider())
     session = AgentSession(
         llm=build_realtime_model(),
-        userdata=CallState(),
+        userdata=state,
     )
+    attach(session, state.reporter)
     await session.start(
         room=ctx.room,
         agent=Agent(
             instructions=INSTRUCTIONS,
             tools=TOOLS,
         ),
+        # Keep the call audio (both sides, stereo) for the replay; nothing else.
+        record={"audio": True, "traces": False, "logs": False, "transcript": False},
     )
     await session.generate_reply(
         instructions="Begrüße den Anrufer auf Deutsch als Assistentin der Kanzlei und frage nach dem Namen."
@@ -264,10 +314,7 @@ async def entrypoint(ctx: agents.JobContext) -> None:
 
 
 if __name__ == "__main__":
-    # No agent_name: automatic dispatch — the agent joins every new room in
-    # the (dedicated, demo-only) LiveKit project. Keeps the hosted Agents
-    # Playground working without a dispatch rule.
     # Fail on a bad provider config here, before the worker registers,
     # not when the first call arrives.
     print(startup_check(), file=sys.stderr)
-    agents.cli.run_app(agents.WorkerOptions(entrypoint_fnc=entrypoint))
+    agents.cli.run_app(server)
