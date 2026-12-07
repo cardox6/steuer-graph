@@ -111,3 +111,38 @@ def test_websocket_accepts_the_local_stage(client):
     with client.websocket_connect("/ws", headers={"Origin": "http://localhost:5173"}) as ws:
         _start(client)
         assert ws.receive_json()["type"] == "call_started"
+
+
+def test_positions_round_trip(client):
+    _start(client, "pos1")
+    assert client.get("/calls/pos1/positions").status_code == 404
+    layout = {"Mandant:M002": {"x": 12.5, "y": -40.0}, "Beleg:B004": {"x": 90, "y": 3}}
+    assert client.put("/calls/pos1/positions", json=layout).status_code == 204
+    assert client.get("/calls/pos1/positions").json() == layout
+
+
+def test_positions_over_1mb_are_refused(client):
+    _start(client, "pos2")
+    big = "{" + ",".join(f'"Paragraph:{i}":{{"x":{i},"y":{i}}}' for i in range(60000)) + "}"
+    assert len(big) > 1_500_000
+    r = client.put("/calls/pos2/positions", content=big, headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+    assert client.get("/calls/pos2/positions").status_code == 404
+
+
+def test_positions_must_be_an_object_of_points(client):
+    _start(client, "pos3")
+    assert client.put("/calls/pos3/positions", json=[1, 2]).status_code == 422
+    assert client.put("/calls/pos3/positions", json={"a": {"x": "left"}}).status_code == 422
+
+
+def test_positions_for_unknown_call_are_404(client):
+    assert client.put("/calls/nope/positions", json={}).status_code == 404
+
+
+def test_call_info_carries_the_audio_offset(client, tmp_path):
+    _start(client, "info1")
+    info = client.get("/calls/info1").json()
+    assert info["call"] == "info1" and info["audio_started_ts"] is None
+    (tmp_path / "info1" / "audio.json").write_text('{"started_ts": 1796676300.25}', encoding="utf-8")
+    assert client.get("/calls/info1").json()["audio_started_ts"] == 1796676300.25

@@ -9,6 +9,7 @@ the node keys of its answer are logged to that call (see app/feed.py).
 """
 
 import asyncio
+import json
 import logging
 import os
 import time
@@ -235,3 +236,41 @@ async def call_audio(call: str):
 @app.get("/calls/{call}/subtitles")
 async def call_subtitles(call: str):
     return FileResponse(_call_file(call, "subtitles.json"), media_type="application/json")
+
+
+@app.get("/calls/{call}")
+async def call_info(call: str):
+    """call.json plus when the audio recording started (the replay's clock offset)."""
+    info = json.loads(_call_file(call, "call.json").read_text(encoding="utf-8"))
+    audio = app.state.feed.path(call, "audio.json")
+    info["audio_started_ts"] = json.loads(audio.read_text(encoding="utf-8")).get("started_ts") if audio.exists() else None
+    return info
+
+
+POSITIONS_MAX_BYTES = 1_000_000
+
+
+@app.get("/calls/{call}/positions")
+async def get_positions(call: str):
+    return FileResponse(_call_file(call, "positions.json"), media_type="application/json")
+
+
+@app.put("/calls/{call}/positions", status_code=204)
+async def put_positions(call: str, request: Request):
+    """Store the node layout a rehearsal settled on, so every replay of the call looks the same."""
+    _call_file(call, "call.json")  # 400 for a bad id, 404 for an unknown call
+    if int(request.headers.get("content-length") or 0) > POSITIONS_MAX_BYTES:
+        raise HTTPException(413, "positions too large")
+    body = await request.body()
+    if len(body) > POSITIONS_MAX_BYTES:
+        raise HTTPException(413, "positions too large")
+    try:
+        layout = json.loads(body)
+    except ValueError:
+        raise HTTPException(422, "positions must be JSON")
+    point = lambda p: isinstance(p, dict) and all(isinstance(p.get(k), (int, float)) and not isinstance(p.get(k), bool) for k in ("x", "y"))
+    if not isinstance(layout, dict) or not all(isinstance(k, str) and point(p) for k, p in layout.items()):
+        raise HTTPException(422, "positions must map node keys to {x, y}")
+    tmp = app.state.feed.path(call, "positions.json.tmp")
+    tmp.write_text(json.dumps({k: {"x": p["x"], "y": p["y"]} for k, p in layout.items()}), encoding="utf-8")
+    tmp.replace(app.state.feed.path(call, "positions.json"))

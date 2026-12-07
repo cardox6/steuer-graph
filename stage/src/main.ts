@@ -1,7 +1,11 @@
 import './style.css'
+import { applyDirection, carriedStatus, type Direction } from './direction'
+import type { Point } from './motion'
+import { ReplayClock, dueEvents } from './replay'
 import { liveSource } from './sources'
 import { Stage } from './stage'
-import type { Snapshot, StageEvent } from './types'
+import { Subtitles } from './subtitles'
+import type { Effect, Snapshot, StageEvent, SubtitleLine } from './types'
 
 const $ = (id: string) => document.getElementById(id)!
 
@@ -9,6 +13,18 @@ async function getJson<T>(path: string): Promise<T> {
   const r = await fetch(`/api${path}`)
   if (!r.ok) throw new Error(`${path}: ${r.status}`)
   return r.json() as Promise<T>
+}
+
+/** JSON that may not exist: null on 404 (or on Vite's index.html fallback). */
+async function maybeJson<T>(url: string): Promise<T | null> {
+  const r = await fetch(url)
+  if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) return null
+  return r.json() as Promise<T>
+}
+
+function banner(text: string) {
+  $('banner').textContent = text
+  $('banner').style.display = 'block'
 }
 
 /** Rehearsal view: current graph, events as they happen, raw transcript in small grey text. */
@@ -30,9 +46,100 @@ async function live(stage: Stage) {
   )
 }
 
+interface CallInfo {
+  call: string
+  started_ts: number
+  audio_started_ts: number | null
+}
+
+/** The recorded call, in sync with its audio. Space plays; see the key table in docs/STAGE.md. */
+async function replay(stage: Stage, call: string) {
+  const enc = encodeURIComponent(call)
+  const [info, snapshot, events, lines, saved, dir] = await Promise.all([
+    getJson<CallInfo>(`/calls/${enc}`),
+    getJson<Snapshot>(`/calls/${enc}/graph`),
+    getJson<StageEvent[]>(`/calls/${enc}/events`),
+    maybeJson<SubtitleLine[]>(`/api/calls/${enc}/subtitles`),
+    maybeJson<Record<string, Point>>(`/api/calls/${enc}/positions`),
+    maybeJson<Direction>(`/direction/${enc}.json`),
+  ])
+  const direction: Direction = dir ?? {}
+  const carried = direction.carry_status_from
+    ? carriedStatus(await getJson<StageEvent[]>(`/calls/${encodeURIComponent(direction.carry_status_from)}/events`))
+    : undefined
+
+  let audio: HTMLAudioElement | null = null
+  if (info.audio_started_ts != null) {
+    audio = new Audio(`/api/calls/${enc}/audio`)
+    audio.preload = 'auto'
+  } else banner('no audio for this call — replaying on the wall clock')
+  const clock = new ReplayClock(audio, info.audio_started_ts != null ? info.audio_started_ts - info.started_ts : 0)
+  const subs = new Subtitles($('subs'), lines ?? [])
+  if (!lines) banner('no subtitles yet — run scripts/subtitles.py')
+  $('raw').classList.add('hidden')
+
+  const adjust = (fx: Effect[], ev: StageEvent) => applyDirection(fx, ev, direction)
+  let positions = saved ?? undefined
+  let last = 0
+
+  /** Rebuild the view at call time t: fresh state from the snapshot, every earlier event applied without animation. */
+  const rebuild = (t: number) => {
+    if (stage.graph) positions = stage.graph.positions()
+    stage.load(snapshot, { positions, carried })
+    let camera: string[] | undefined
+    for (const ev of events.filter((e) => e.t <= t).sort((a, b) => a.seq - b.seq)) {
+      for (const e of stage.handle(ev, true, adjust)) if (e.kind === 'camera') camera = e.keys
+    }
+    if (camera) stage.graph.fit(camera)
+    last = t
+  }
+
+  const seek = (t: number) => {
+    clock.seek(Math.max(0, t))
+    rebuild(clock.time())
+  }
+
+  stage.load(snapshot, { positions, carried })
+  if (direction.start_at) seek(direction.start_at)
+
+  const frame = () => {
+    const t = clock.time()
+    if (t < last) rebuild(t)
+    else if (t - last > 1) {
+      // a jump forward (arrow key, tab woke up): catch up without a burst of animation
+      for (const ev of dueEvents(events, last, t)) stage.handle(ev, true, adjust)
+      last = t
+    } else {
+      for (const ev of dueEvents(events, last, t)) stage.handle(ev, false, adjust)
+      last = t
+    }
+    subs.render(t)
+    $('hud').textContent = `replay · ${call} · ${t.toFixed(1)} s · ${clock.playing ? 'playing' : 'paused — Space plays'}`
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+
+  window.addEventListener('keydown', async (k) => {
+    if (k.code === 'Space') {
+      k.preventDefault()
+      clock.playing ? clock.pause() : clock.play()
+    } else if (k.key === 'r' || k.key === 'R') seek(direction.start_at ?? 0)
+    else if (k.key === 'ArrowLeft') seek(clock.time() - 5)
+    else if (k.key === 'ArrowRight') clock.seek(clock.time() + 5)
+    else if (k.key === 'h' || k.key === 'H') $('hud').classList.toggle('hidden')
+    else if (k.key === 'p' || k.key === 'P') {
+      const r = await fetch(`/api/calls/${enc}/positions`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(stage.graph.positions()),
+      })
+      banner(r.ok ? 'layout saved — reload to check it comes back' : `saving layout failed: ${r.status}`)
+      setTimeout(() => ($('banner').style.display = 'none'), 2500)
+    }
+  })
+}
+
 const stage = new Stage($('graph'), $('overlay') as HTMLCanvasElement)
 ;(window as any).stage = stage // for inspection in devtools
-live(stage).catch((e) => {
-  $('banner').textContent = String(e)
-  $('banner').style.display = 'block'
-})
+const call = new URLSearchParams(location.search).get('call')
+;(call ? replay(stage, call) : live(stage)).catch((e) => banner(String(e)))
