@@ -25,3 +25,7 @@ Thumbs.db
 
 # Per-call event logs, audio and subtitles for the talk (local only)
 recordings/
+
+# Talk stage (Vite)
+stage/node_modules/
+stage/dist/

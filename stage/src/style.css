@@ -1,0 +1,37 @@
+:root {
+  --bg: #0b0f1a;
+  --bg2: #0e1320;
+  --jonas: #4f8cff;
+  --lena: #2fd4e6;
+  font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+}
+html, body { margin: 0; height: 100%; background: var(--bg); color: #fff; overflow: hidden; }
+#stage { position: relative; width: 100vw; height: 100vh; background: radial-gradient(ellipse at 50% 40%, var(--bg2), var(--bg) 70%); }
+#graph, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+#overlay { pointer-events: none; }
+
+/* bilingual subtitles: readable from the back of the room at 1080p */
+#subs { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); max-width: 1500px; width: max-content; pointer-events: none; }
+.sub { background: rgba(11, 15, 26, 0.7); border-radius: 14px; padding: 14px 28px 16px; margin-top: 10px; display: flex; gap: 18px; align-items: flex-start; }
+.sub .dot { width: 14px; height: 14px; border-radius: 50%; margin-top: 16px; flex: none; }
+.sub.jonas .dot { background: var(--jonas); }
+.sub.lena .dot { background: var(--lena); box-shadow: 0 0 14px var(--lena); }
+.sub .de { font-size: 44px; font-weight: 600; line-height: 1.2; }
+.sub .en { font-size: 34px; color: #b8c4d6; line-height: 1.25; margin-top: 4px; }
+
+/* rehearsal-only raw transcript in live mode */
+#raw { position: absolute; left: 24px; bottom: 24px; max-width: 900px; font-size: 18px; color: #6f7d93; pointer-events: none; }
+#raw div { margin-top: 4px; }
+
+#banner { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); font-size: 22px; color: #ffb547; display: none; }
+#hud { position: absolute; top: 12px; right: 16px; font: 14px ui-monospace, 'JetBrains Mono', monospace; color: #6f7d93; }
+.hidden { display: none !important; }
+
+/* hop strip */
+#hops { position: absolute; top: 0; left: 0; right: 0; height: 64px; display: flex; gap: 14px; align-items: center; justify-content: center; pointer-events: none; }
+.hop { display: flex; gap: 10px; align-items: baseline; padding: 8px 16px; border-radius: 12px; background: rgba(14, 19, 32, 0.85);
+  border: 1px solid #1d2740; opacity: 0.25; transform: translateY(-6px); transition: opacity 0.35s, transform 0.35s, border-color 0.35s; }
+.hop.on { opacity: 1; transform: none; border-color: #2fd4e6; }
+.hop .label { font-size: 22px; color: #b8c4d6; }
+.hop .ms { font: 600 28px ui-monospace, 'JetBrains Mono', monospace; color: #fff; }
+.hop-arrow { color: #2fd4e6; font-size: 22px; opacity: 0.6; }

@@ -1,0 +1,120 @@
+// The NVL graph: dark, Neo4j label colours, everything dimmed until a call reads it.
+
+import { NVL } from '@neo4j-nvl/base'
+import type { Node, Relationship } from '@neo4j-nvl/base'
+import { labelOf, relId } from './keys'
+import { COLORS, type GraphView, type Point } from './motion'
+import type { Rel, Snapshot, StageNode } from './types'
+
+const BG = '#0b0f1a'
+const DIM = 0.3
+const SIZE: Record<string, number> = { Mandant: 34, Fall: 28, Beleg: 24, Frist: 22, Paragraph: 18, Interaction: 24 }
+
+/** Mix a colour toward the background: 0 = background, 1 = full colour. */
+function mix(hex: string, amount: number): string {
+  const a = parseInt(hex.slice(1), 16), b = parseInt(BG.slice(1), 16)
+  const ch = (s: number) => Math.round(((a >> s) & 255) * amount + ((b >> s) & 255) * (1 - amount))
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}`
+}
+
+export interface Graph {
+  nvl: NVL
+  view: GraphView
+  light(keys: string[]): void
+  setStatus(key: string, status: string): void
+  addNode(node: StageNode, rels: Rel[], revealAfterMs?: number): void
+  fit(keys: string[]): void
+  positions(): Record<string, Point>
+  destroy(): void
+}
+
+export function createGraph(container: HTMLElement, snapshot: Snapshot, positions?: Record<string, Point>): Graph {
+  const status = new Map<string, string>()
+  const lit = new Set<string>()
+  const labels = new Map<string, string>()
+
+  const colorOf = (key: string): string => {
+    const label = labels.get(key) ?? labelOf(key)
+    if (label === 'Beleg') return status.get(key) === 'fehlt' ? COLORS.fehlt : COLORS.Beleg
+    return COLORS[label] ?? '#cccccc'
+  }
+  const nodeStyle = (key: string): Partial<Node> => ({ color: mix(colorOf(key), lit.has(key) ? 1 : DIM) })
+
+  const toNode = (n: StageNode): Node => {
+    labels.set(n.key, n.label)
+    if (n.status) status.set(n.key, n.status)
+    const p = positions?.[n.key]
+    return {
+      id: n.key,
+      size: SIZE[n.label] ?? 22,
+      captions: [{ value: n.caption }],
+      ...nodeStyle(n.key),
+      ...(p ? { x: p.x, y: p.y } : {}),
+    } as Node
+  }
+  const toRel = (r: Rel): Relationship => ({ id: relId(r), from: r[0], to: r[2], color: mix('#8fa3bf', 0.35), width: 1 }) as Relationship
+
+  const nvl = new NVL(container, snapshot.nodes.map(toNode), snapshot.rels.map(toRel), {
+    renderer: 'canvas',
+    disableTelemetry: true,
+    layout: positions ? 'free' : 'forceDirected',
+    minZoom: 0.05,
+    maxZoom: 6,
+  } as any)
+
+  // Positions are read every animation frame by the overlay: cache them once per frame.
+  let cache = new Map<string, Point>()
+  let frame = 0
+  const refresh = () => {
+    cache = new Map(nvl.getNodePositions().filter((n) => n.x !== undefined).map((n) => [n.id, { x: n.x!, y: n.y! }]))
+    frame = requestAnimationFrame(refresh)
+  }
+  frame = requestAnimationFrame(refresh)
+
+  const restyle = (keys: string[]) =>
+    nvl.updateElementsInGraph(keys.filter((k) => labels.has(k)).map((k) => ({ id: k, ...nodeStyle(k) })), [])
+
+  return {
+    nvl,
+    view: {
+      position: (key) => cache.get(key),
+      radius: (key) => SIZE[labels.get(key) ?? labelOf(key)] ?? 22,
+      pan: () => nvl.getPan(),
+      zoom: () => nvl.getScale(),
+      colorOf,
+    },
+    light(keys) {
+      const fresh = keys.filter((k) => !lit.has(k))
+      fresh.forEach((k) => lit.add(k))
+      if (fresh.length) restyle(fresh)
+    },
+    setStatus(key, s) {
+      status.set(key, s)
+      restyle([key])
+    },
+    addNode(node, rels, revealAfterMs = 700) {
+      // Place the new node beside the client it belongs to; the overlay draws the fall.
+      const anchor = rels.map((r) => (r[0] === node.key ? r[2] : r[0])).map((k) => cache.get(k)).find(Boolean)
+      const at = anchor ? { x: anchor.x + 90, y: anchor.y - 40 } : { x: 0, y: 0 }
+      labels.set(node.key, node.label)
+      nvl.addAndUpdateElementsInGraph(
+        [{ ...toNode(node), color: BG, x: at.x, y: at.y } as Node],
+        rels.map(toRel).map((r) => ({ ...r, color: BG })),
+      )
+      setTimeout(() => {
+        lit.add(node.key)
+        nvl.updateElementsInGraph([{ id: node.key, ...nodeStyle(node.key) }], rels.map((r) => ({ id: relId(r), color: mix(COLORS.Interaction, 0.8) })))
+      }, revealAfterMs + 400)
+    },
+    fit(keys) {
+      nvl.fit(keys, { animated: true } as any)
+    },
+    positions() {
+      return Object.fromEntries(cache)
+    },
+    destroy() {
+      cancelAnimationFrame(frame)
+      nvl.destroy()
+    },
+  }
+}
