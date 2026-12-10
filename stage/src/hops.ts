@@ -15,6 +15,15 @@ export function providerLabel(provider: string | undefined): string {
   return `${m[1] === 'azure' ? 'Azure OpenAI' : m[1] === 'openai' ? 'OpenAI' : m[1]} · ${m[2]}`
 }
 
+/** The API route each voice tool calls (app/voice_routes.py), so parallel tools don't swap queries. */
+const TOOL_ENDPOINT: Record<string, string> = {
+  status_abfragen: 'status',
+  letzte_anrufe_abfragen: 'status',
+  fehlende_belege: 'missing',
+  paragraph_erklaeren: 'why',
+  anruf_protokollieren: 'interaction',
+}
+
 /** The hops of the tool call that ended at `toolDoneSeq`: model, tool, API + Cypher, Aura. */
 export function hopsForTurn(events: StageEvent[], toolDoneSeq: number): Hop[] {
   const sorted = [...events].sort((a, b) => a.seq - b.seq)
@@ -22,9 +31,11 @@ export function hopsForTurn(events: StageEvent[], toolDoneSeq: number): Hop[] {
   const provider = sorted.find((e) => e.type === 'call_started')?.provider
   if (!done) return []
   const started = sorted.filter((e) => e.type === 'tool_started' && e.tool === done.tool && e.seq < done.seq).at(-1)
+  const endpoint = done.tool ? TOOL_ENDPOINT[done.tool] : undefined
   const api = started
     ? sorted
         .filter((e) => (e.type === 'query' || e.type === 'node_written') && e.seq < done.seq && e.ts >= started.ts && e.ts <= done.ts)
+        .filter((e) => !e.endpoint || !endpoint || e.endpoint === endpoint)
         .at(-1)
     : undefined
   const model = sorted.find((e) => e.type === 'model_metrics' && e.seq > done.seq)
