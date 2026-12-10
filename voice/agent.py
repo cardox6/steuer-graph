@@ -1,4 +1,4 @@
-"""steuer-graph voice agent — LiveKit + OpenAI Realtime.
+"""steuer-graph voice agent — LiveKit + a Realtime speech model (OpenAI or Azure OpenAI).
 
 Terminal dev loop (mic in the terminal, no LiveKit Cloud needed):
   uv run python voice/agent.py console
@@ -6,11 +6,16 @@ Register with the LiveKit Cloud project for the browser demo:
   uv run python voice/agent.py dev
 """
 
+import asyncio
 import json
 import os
 import sys
+import time
 from collections.abc import Mapping
-from urllib.parse import urlsplit
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 import httpx
 from dotenv import load_dotenv
@@ -20,9 +25,13 @@ from livekit.plugins import openai
 from openai.types.realtime import AudioTranscription
 from openai.types.realtime.realtime_audio_input_turn_detection import SemanticVad
 
+from voice.feed import Reporter, attach, make_call_id, save_recording
+
 load_dotenv()
 
 API_BASE = os.environ.get("STEUER_GRAPH_API", "http://127.0.0.1:8000")
+# Shared with the API (same machine): each call's events, audio and subtitles.
+RECORDINGS_DIR = Path(os.environ.get("RECORDINGS_DIR", "recordings"))
 
 OPENAI_MODEL = "gpt-realtime-2"
 VOICE = "marin"
@@ -128,19 +137,106 @@ Frage zu Beginn nach dem Namen des Anrufers und verwende diesen Namen für alle 
 Beantworte Fachfragen nur mit Hilfe deiner Werkzeuge; erfinde keine Informationen.
 Liefert ein Werkzeug eine Meldung, die mit [STEUERUNG] beginnt, befolge sie, ohne sie vorzulesen.
 Du hast über den Graphen Zugriff auf frühere Anrufe dieses Mandanten: Bei Fragen wie "Was hatten wir zuletzt besprochen?" rufe letzte_anrufe_abfragen auf. Behaupte niemals, du hättest kein Gedächtnis.
+Fragt der Anrufer, ob sich etwas steuerlich lohnt oder was ein Paragraph bringt, rufe paragraph_erklaeren auf – auch wenn der Paragraph schon im Status stand.
+Fragt der Anrufer, ob Unterlagen angekommen sind, rufe status_abfragen auf und gleiche das Ergebnis mit dem ab, was er beim letzten Anruf angekündigt hat.
+Nennt der Status eine Kanzlei-Frist und eine gesetzliche Abgabefrist, nenne beide.
 Bevor du dich verabschiedest, rufe das Werkzeug anruf_protokollieren mit einer einzeiligen deutschen Zusammenfassung des Gesprächs auf.
 Nach anruf_protokollieren: verabschiede dich in einem kurzen Satz. Das Gespräch endet danach automatisch; kündige das Beenden nicht an.
 """
 
 
-async def _get(path: str) -> str:
+# A caller waits at most this long for any tool; then Lena apologizes instead
+# of leaving silence on the line.
+TOOL_TIMEOUT_S = 8.0
+
+ZEITLIMIT = (
+    "[STEUERUNG – NICHT VORLESEN] Die Abfrage dauert gerade zu lange. "
+    "Entschuldige dich kurz, sag, dass das System gerade langsam ist, und biete "
+    "einen Rückruf durch eine Kollegin an."
+)
+
+
+@dataclass
+class CallState:
+    """Per-call data the tools read from RunContext.userdata."""
+
+    call_id: str | None = None
+    reporter: Reporter | None = None
+    # One HTTP client for the whole call, built off the event loop (see _http).
+    http: "asyncio.Future[httpx.AsyncClient] | None" = None
+
+
+async def _http(state: CallState) -> httpx.AsyncClient:
+    """The call's HTTP client. Building one costs ~300 ms of synchronous SSL setup,
+    so it happens once per call, in a worker thread, never on the audio loop."""
+    if state.http is None:
+        state.http = asyncio.ensure_future(asyncio.to_thread(httpx.AsyncClient, timeout=TOOL_TIMEOUT_S))
+    # shield: a tool that hits its time limit must not cancel the shared client build
+    return await asyncio.shield(state.http)
+
+
+async def close_http(state: CallState) -> None:
+    if state.http is not None and state.http.done() and not state.http.cancelled() and state.http.exception() is None:
+        await state.http.result().aclose()
+    state.http = None
+
+
+async def _api(
+    context: RunContext, tool: str, args: dict, method: str, path: str, json: dict | None = None
+) -> httpx.Response:
+    """The one way tools reach the API: whole request under TOOL_TIMEOUT_S.
+
+    Sends X-Call-Id so the API can file its query events under this call.
+    Raises TimeoutError or httpx.HTTPError; callers turn those into control text.
+    """
+    state = context.userdata
+    call_id = getattr(state, "call_id", None)
+    reporter = getattr(state, "reporter", None)
+    headers = {"X-Call-Id": call_id} if call_id else None
+
+    async def request() -> httpx.Response:
+        client = await _http(state)
+        if method == "GET":
+            return await client.get(f"{API_BASE}{path}", headers=headers)
+        return await client.post(f"{API_BASE}{path}", json=json, headers=headers)
+
+    if reporter:
+        reporter.emit("tool_started", tool=tool, args=args)
+    t0 = time.monotonic()
+    outcome = "error"
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(f"{API_BASE}{path}")
+        resp = await asyncio.wait_for(request(), TOOL_TIMEOUT_S)
+        outcome = "ok" if resp.status_code < 400 else "not_found" if resp.status_code == 404 else "error"
+        return resp
+    except TimeoutError:
+        outcome = "timeout"
+        raise
+    finally:
+        if reporter:
+            reporter.emit("tool_done", tool=tool, ms=round((time.monotonic() - t0) * 1000), outcome=outcome)
+
+
+def _segment(value: str) -> str:
+    """One URL path segment from a model-chosen argument.
+
+    The model fills tool arguments from what the caller says, so a value like
+    "../calls/<id>/events" must not climb out of the tool's route: httpx would
+    collapse the dot segments and reach another call's transcript. Every reserved
+    character is escaped, and so are the dots of a bare "." or "..", which quote() keeps.
+    """
+    seg = quote(value, safe="")
+    return seg.replace(".", "%2E") if seg in (".", "..") else seg
+
+
+async def _get(context: RunContext, tool: str, args: dict, path: str) -> str:
+    try:
+        resp = await _api(context, tool, args, "GET", path)
         if resp.status_code == 404:
             return FEHLER
         resp.raise_for_status()
         return resp.text
+    except TimeoutError:
+        return ZEITLIMIT
     except httpx.HTTPError:
         return FEHLER
 
@@ -148,25 +244,25 @@ async def _get(path: str) -> str:
 @function_tool()
 async def status_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert den vollständigen Fallstatus eines Mandanten: Fälle, Belege, Fristen, relevante EStG-Paragraphen und die letzten Anrufe. `mandant` ist der Name oder die Mandanten-ID, wie der Anrufer sich vorgestellt hat."""
-    return await _get(f"/status/{mandant}")
+    return await _get(context, "status_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
 
 
 @function_tool()
 async def fehlende_belege(context: RunContext, mandant: str) -> str:
     """Liefert nur die noch fehlenden Belege eines Mandanten samt zugehöriger Fristen. Für die Frage "Was fehlt noch?"."""
-    return await _get(f"/missing/{mandant}")
+    return await _get(context, "fehlende_belege", {"mandant": mandant}, f"/missing/{_segment(mandant)}")
 
 
 @function_tool()
 async def paragraph_erklaeren(context: RunContext, paragraph: str) -> str:
     """Liefert Kontext zu einem EStG-Paragraphen: Thema, Zitierbeziehungen und betroffene Fälle. `paragraph` ist die Nummer, zum Beispiel "9" oder "35a"."""
-    return await _get(f"/why/{paragraph}")
+    return await _get(context, "paragraph_erklaeren", {"paragraph": paragraph}, f"/why/{_segment(paragraph)}")
 
 
 @function_tool()
 async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert die Zusammenfassungen der letzten Anrufe dieses Mandanten bei der Kanzlei, neueste zuerst. Nutze dieses Werkzeug bei Fragen zu früheren Gesprächen, zum Beispiel "Was hatten wir beim letzten Anruf besprochen?"."""
-    raw = await _get(f"/status/{mandant}")
+    raw = await _get(context, "letzte_anrufe_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
     if raw.startswith("[STEUERUNG"):
         return raw
     try:
@@ -181,15 +277,12 @@ async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
 @function_tool()
 async def anruf_protokollieren(context: RunContext, mandant: str, zusammenfassung: str) -> str:
     """Speichert am Gesprächsende eine einzeilige deutsche Zusammenfassung dieses Anrufs für den Mandanten. Vor der Verabschiedung genau einmal aufrufen."""
+    body = {"mandant": mandant, "zusammenfassung": zusammenfassung}
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(
-                f"{API_BASE}/interaction",
-                json={"mandant": mandant, "zusammenfassung": zusammenfassung},
-            )
+        resp = await _api(context, "anruf_protokollieren", body, "POST", "/interaction", json=body)
         resp.raise_for_status()
         antwort = "[STEUERUNG – NICHT VORLESEN] Zusammenfassung gespeichert. Verabschiede dich freundlich."
-    except httpx.HTTPError:
+    except (TimeoutError, httpx.HTTPError):
         antwort = "[STEUERUNG – NICHT VORLESEN] Speichern fehlgeschlagen; trotzdem freundlich verabschieden."
     _auflegen_nach_dieser_antwort(context)
     return antwort
@@ -207,17 +300,46 @@ def _auflegen_nach_dieser_antwort(context: RunContext) -> None:
 TOOLS = [status_abfragen, fehlende_belege, paragraph_erklaeren, letzte_anrufe_abfragen, anruf_protokollieren]
 
 
+server = agents.AgentServer()
+
+
+async def on_session_end(ctx: agents.JobContext) -> None:
+    """Keep the call recording next to its event log, then flush the feed."""
+    state: CallState | None = ctx.proc.userdata.get("call")
+    if not state or not state.call_id:
+        return
+    try:
+        save_recording(ctx.make_session_report(), RECORDINGS_DIR / state.call_id)
+    except Exception:  # noqa: BLE001 — never fail the job over the recording
+        print(f"Could not save the recording for {state.call_id}", file=sys.stderr)
+    await close_http(state)
+    if state.reporter:
+        await state.reporter.aclose()
+
+
+# No agent_name: automatic dispatch — the agent joins every new room in the
+# (dedicated, demo-only) LiveKit project. Keeps the hosted Agents Playground
+# working without a dispatch rule.
+@server.rtc_session(on_session_end=on_session_end)
 async def entrypoint(ctx: agents.JobContext) -> None:
     await ctx.connect()
+    call_id = make_call_id(ctx.room.name, datetime.now())
+    state = CallState(call_id=call_id, reporter=Reporter(call_id, API_BASE))
+    ctx.proc.userdata["call"] = state
+    state.reporter.emit("call_started", provider=describe_provider())
     session = AgentSession(
         llm=build_realtime_model(),
+        userdata=state,
     )
+    attach(session, state.reporter)
     await session.start(
         room=ctx.room,
         agent=Agent(
             instructions=INSTRUCTIONS,
             tools=TOOLS,
         ),
+        # Keep the call audio (both sides, stereo) for the replay; nothing else.
+        record={"audio": True, "traces": False, "logs": False, "transcript": False},
     )
     await session.generate_reply(
         instructions="Begrüße den Anrufer auf Deutsch als Assistentin der Kanzlei und frage nach dem Namen."
@@ -225,10 +347,7 @@ async def entrypoint(ctx: agents.JobContext) -> None:
 
 
 if __name__ == "__main__":
-    # No agent_name: automatic dispatch — the agent joins every new room in
-    # the (dedicated, demo-only) LiveKit project. Keeps the hosted Agents
-    # Playground working without a dispatch rule.
     # Fail on a bad provider config here, before the worker registers,
     # not when the first call arrives.
     print(startup_check(), file=sys.stderr)
-    agents.cli.run_app(agents.WorkerOptions(entrypoint_fnc=entrypoint))
+    agents.cli.run_app(server)

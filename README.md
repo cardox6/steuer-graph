@@ -12,7 +12,7 @@ Plain vector retrieval over documents flattens that into text chunks that look a
 
 ## Demo
 
-The demo is two calls (full runbook in [docs/DEMO.md](docs/DEMO.md)):
+The demo is two calls (full runbook in [docs/DEMO.md](docs/DEMO.md); recording them for a talk, with the live graph view and subtitles, in [docs/STAGE.md](docs/STAGE.md)):
 
 1. A status call. I give a client's name from the seed data, ask how my tax return is going, what's still missing and why § 35a matters for me, then say goodbye. The agent answers from the graph and, before hanging up, writes a one-line summary of the call back to the graph.
 2. A memory call, in a new session that knows nothing about the first one. I ask what we talked about last time, and the agent reads back the summary it wrote a minute earlier. The memory lives in the graph, not in the session.

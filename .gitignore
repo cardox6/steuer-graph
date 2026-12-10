@@ -16,6 +16,16 @@ __pycache__/
 data/
 *.xml
 
+# Brainstorm mockups and plan workspaces (local only)
+.superpowers/
+
 # OS / editor noise
 .DS_Store
 Thumbs.db
+
+# Per-call event logs, audio and subtitles for the talk (local only)
+recordings/
+
+# Talk stage (Vite)
+stage/node_modules/
+stage/dist/
