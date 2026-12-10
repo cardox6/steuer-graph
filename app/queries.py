@@ -4,13 +4,29 @@ No text2cypher at runtime: the voice agent picks an intent, the intent maps to
 one of these fixed queries, and user input only ever flows in as parameters.
 """
 
+
+def _fold(expr: str) -> str:
+    """Cypher that folds a name the way speech recognition mangles it.
+
+    Lowercase, ä/ö/ü -> a/o/u, ß -> ss, then ae/oe/ue -> a/o/u, so "Brückner",
+    "Bruckner" and "Brueckner" all become "bruckner". Applied to both the stored
+    name and the parameter, so the comparison stays symmetric.
+    """
+    for a, b in [("ä", "a"), ("ö", "o"), ("ü", "u"), ("ß", "ss"), ("ae", "a"), ("oe", "o"), ("ue", "u")]:
+        expr = f"replace({expr}, '{a}', '{b}')"
+    return expr
+
+
+_folded = _fold("toLower(m.name)") + " CONTAINS " + _fold("toLower($mandant)")
+# A client by id, or by any part of the (folded) name — what the voice layer heard.
+MANDANT_MATCH = "WHERE m.id = $mandant OR " + _folded + "\n"
+
 # Full picture for a status call: cases with their Belege, Fristen, governing
 # paragraphs, and the last interactions (caller memory). Mandant is matched by
-# name (case-insensitive) or id, so the voice layer can pass what it heard.
+# id or folded name (see MANDANT_MATCH), so the voice layer can pass what it heard.
 STATUS = """
 MATCH (m:Mandant)
-WHERE m.id = $mandant OR toLower(m.name) CONTAINS toLower($mandant)
-OPTIONAL MATCH (m)-[:HAT_FALL]->(f:Fall)
+""" + MANDANT_MATCH + """OPTIONAL MATCH (m)-[:HAT_FALL]->(f:Fall)
 OPTIONAL MATCH (f)-[:HAT_BELEG]->(b:Beleg)
 OPTIONAL MATCH (f)-[:HAT_FRIST]->(fr:Frist)
 OPTIONAL MATCH (f)-[:GOVERNED_BY]->(p:Paragraph)
@@ -35,8 +51,7 @@ RETURN m.id AS mandant_id, m.name AS name, m.typ AS typ,
 # Only what's blocking: Belege with status 'fehlt', plus the deadline pressure.
 MISSING = """
 MATCH (m:Mandant)
-WHERE m.id = $mandant OR toLower(m.name) CONTAINS toLower($mandant)
-MATCH (m)-[:HAT_FALL]->(f:Fall)-[:HAT_BELEG]->(b:Beleg {status: 'fehlt'})
+""" + MANDANT_MATCH + """MATCH (m)-[:HAT_FALL]->(f:Fall)-[:HAT_BELEG]->(b:Beleg {status: 'fehlt'})
 OPTIONAL MATCH (f)-[:HAT_FRIST]->(fr:Frist)
 RETURN m.name AS name, f.id AS fall, f.art AS fall_art,
        collect(DISTINCT b.art) AS fehlende_belege,
@@ -62,8 +77,7 @@ RETURN p.id AS paragraph, p.titel AS titel,
 # matching as STATUS so the agent can pass a spoken name or an id.
 LOG_INTERACTION = """
 MATCH (m:Mandant)
-WHERE m.id = $mandant OR toLower(m.name) CONTAINS toLower($mandant)
-CREATE (i:Interaction {id: randomUUID(), datum: datetime(), zusammenfassung: $zusammenfassung})
+""" + MANDANT_MATCH + """CREATE (i:Interaction {id: randomUUID(), datum: datetime(), zusammenfassung: $zusammenfassung})
 MERGE (m)-[:CALLED]->(i)
 RETURN m.id AS mandant_id, i.id AS interaction_id
 """

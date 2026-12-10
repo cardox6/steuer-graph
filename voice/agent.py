@@ -17,6 +17,8 @@ from dotenv import load_dotenv
 from livekit import agents
 from livekit.agents import Agent, AgentSession, RunContext, function_tool, get_job_context
 from livekit.plugins import openai
+from openai.types.realtime import AudioTranscription
+from openai.types.realtime.realtime_audio_input_turn_detection import SemanticVad
 
 load_dotenv()
 
@@ -25,6 +27,22 @@ API_BASE = os.environ.get("STEUER_GRAPH_API", "http://127.0.0.1:8000")
 OPENAI_MODEL = "gpt-realtime-2"
 VOICE = "marin"
 AZURE_VARS = ("AZURE_OPENAI_DEPLOYMENT", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY")
+
+# Callers speak German, so tell the transcriber; otherwise short phrases come
+# back as French or Persian. whisper-1 is what Azure Realtime serves without an
+# extra deployment.
+TRANSCRIBER = {"openai": "gpt-4o-mini-transcribe", "azure": "whisper-1"}
+# Semantic VAD waits for a meaningful utterance, so "Mmm" or speaker echo does
+# not cut Lena off. (The plugin's Azure default is server_vad with 200 ms of
+# silence, which interrupted almost every answer.)
+TURN_DETECTION = SemanticVad(type="semantic_vad", eagerness="low", create_response=True, interrupt_response=True)
+
+
+def _audio_input(provider: str) -> dict:
+    return {
+        "input_audio_transcription": AudioTranscription(model=TRANSCRIBER[provider], language="de"),
+        "turn_detection": TURN_DETECTION,
+    }
 
 
 def _provider(env: Mapping[str, str]) -> str:
@@ -59,7 +77,7 @@ def build_realtime_model(env: Mapping[str, str] | None = None) -> openai.realtim
         api_key = env.get("OPENAI_API_KEY", "").strip()
         if not api_key:
             raise ValueError("REALTIME_PROVIDER=openai needs OPENAI_API_KEY in .env")
-        return openai.realtime.RealtimeModel(model=OPENAI_MODEL, voice=VOICE, api_key=api_key)
+        return openai.realtime.RealtimeModel(model=OPENAI_MODEL, voice=VOICE, api_key=api_key, **_audio_input("openai"))
     missing = [name for name in AZURE_VARS if not env.get(name, "").strip()]
     if missing:
         raise ValueError(f"REALTIME_PROVIDER=azure needs {', '.join(missing)} in .env")
@@ -69,6 +87,7 @@ def build_realtime_model(env: Mapping[str, str] | None = None) -> openai.realtim
         azure_endpoint=env["AZURE_OPENAI_ENDPOINT"].strip(),
         api_key=env["AZURE_OPENAI_API_KEY"].strip(),
         voice=VOICE,
+        **_audio_input("azure"),
     )
 
 
@@ -99,6 +118,8 @@ FEHLER = (
 
 INSTRUCTIONS = """\
 Du bist Lena, die freundliche Telefonassistentin einer Steuerkanzlei.
+Stimme: ruhig, warm und professionell, im ganzen Gespräch gleichbleibend – dieselbe Tonhöhe, dasselbe mittlere Tempo, dieselbe Lautstärke.
+Wechsle nie Stimme, Tonlage oder Sprechstil, auch nicht nach einem Werkzeugergebnis, bei Fachbegriffen oder bei der Verabschiedung.
 Sprich ausschließlich Deutsch und verwende die Sie-Form.
 Antworte in höchstens zwei kurzen Sätzen und stelle höchstens eine Frage pro Antwort.
 Sprich Zahlen, Daten und Paragraphen als Wörter (zum Beispiel: "Paragraph neun EStG, Werbungskosten").
@@ -108,7 +129,7 @@ Beantworte Fachfragen nur mit Hilfe deiner Werkzeuge; erfinde keine Informatione
 Liefert ein Werkzeug eine Meldung, die mit [STEUERUNG] beginnt, befolge sie, ohne sie vorzulesen.
 Du hast über den Graphen Zugriff auf frühere Anrufe dieses Mandanten: Bei Fragen wie "Was hatten wir zuletzt besprochen?" rufe letzte_anrufe_abfragen auf. Behaupte niemals, du hättest kein Gedächtnis.
 Bevor du dich verabschiedest, rufe das Werkzeug anruf_protokollieren mit einer einzeiligen deutschen Zusammenfassung des Gesprächs auf.
-Nach anruf_protokollieren: sprich deine Verabschiedung und rufe danach das Werkzeug auflegen auf, um das Gespräch zu beenden.
+Nach anruf_protokollieren: verabschiede dich in einem kurzen Satz. Das Gespräch endet danach automatisch; kündige das Beenden nicht an.
 """
 
 
@@ -167,19 +188,23 @@ async def anruf_protokollieren(context: RunContext, mandant: str, zusammenfassun
                 json={"mandant": mandant, "zusammenfassung": zusammenfassung},
             )
         resp.raise_for_status()
-        return "[STEUERUNG – NICHT VORLESEN] Zusammenfassung gespeichert. Verabschiede dich freundlich."
+        antwort = "[STEUERUNG – NICHT VORLESEN] Zusammenfassung gespeichert. Verabschiede dich freundlich."
     except httpx.HTTPError:
-        return "[STEUERUNG – NICHT VORLESEN] Speichern fehlgeschlagen; trotzdem freundlich verabschieden."
+        antwort = "[STEUERUNG – NICHT VORLESEN] Speichern fehlgeschlagen; trotzdem freundlich verabschieden."
+    _auflegen_nach_dieser_antwort(context)
+    return antwort
 
 
-@function_tool()
-async def auflegen(context: RunContext) -> str:
-    """Beendet das Gespräch. Erst aufrufen, nachdem anruf_protokollieren gelaufen ist und du dich verabschiedet hast."""
-    speech = context.session.current_speech
-    if speech is not None:
-        await speech.wait_for_playout()
-    get_job_context().shutdown(reason="Gespräch beendet")
-    return "[STEUERUNG – NICHT VORLESEN] Gespräch wird beendet."
+def _auflegen_nach_dieser_antwort(context: RunContext) -> None:
+    """End the call in code once this turn — the goodbye that follows this tool — has played.
+
+    The model only has to say goodbye. Leaving the hang-up to a tool call failed
+    with gpt-realtime-mini, which announced the hang-up instead of calling it.
+    """
+    context.speech_handle.add_done_callback(lambda _: get_job_context().shutdown(reason="Gespräch beendet"))
+
+
+TOOLS = [status_abfragen, fehlende_belege, paragraph_erklaeren, letzte_anrufe_abfragen, anruf_protokollieren]
 
 
 async def entrypoint(ctx: agents.JobContext) -> None:
@@ -191,7 +216,7 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         room=ctx.room,
         agent=Agent(
             instructions=INSTRUCTIONS,
-            tools=[status_abfragen, fehlende_belege, paragraph_erklaeren, letzte_anrufe_abfragen, anruf_protokollieren, auflegen],
+            tools=TOOLS,
         ),
     )
     await session.generate_reply(
