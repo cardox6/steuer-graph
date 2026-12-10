@@ -110,3 +110,39 @@ def test_jonas_gets_script_english_and_lena_gets_translated(tmp_path, capsys):
     ]
     assert asked == ["Guten Tag, Herr Brückner."]
     assert 'unscripted: "Ähm ja" at 5.8s' in capsys.readouterr().out
+
+
+def test_a_line_split_into_two_transcripts_stays_one_line():
+    """ASR may cut one spoken line into two final transcripts inside the same speaking turn."""
+    lines = build_lines([
+        ev("user_state", 0.2, state="speaking"), ev("user_state", 0.6, state="listening"),  # a cough, no transcript
+        ev("user_state", 3.0, state="speaking"),
+        ev("user_said", 5.0, text="Ich wollte mal hören,"),
+        ev("user_said", 6.4, text="wie es um meine Steuererklärung für 2025 steht."),
+        ev("user_state", 6.5, state="listening"),
+    ])
+    assert lines == [{"who": "jonas", "start": 3.0, "end": 6.5,
+                      "de": "Ich wollte mal hören, wie es um meine Steuererklärung für 2025 steht."}]
+
+
+def test_a_split_line_still_matches_its_script_line():
+    lines = build_lines([
+        ev("user_state", 3.0, state="speaking"),
+        ev("user_said", 5.0, text="Ich wollte mal hören"), ev("user_said", 6.4, text="wie es um meine Steuererklärung steht"),
+        ev("user_state", 6.5, state="listening"),
+    ])
+    assert match_script([l["de"] for l in lines], call1()) == [1]
+
+
+def test_a_line_with_no_speaking_state_gets_an_estimated_time_before_its_transcript():
+    [line] = build_lines([ev("agent_said", 10.0, text="Guten Tag, Herr Brückner, wie kann ich helfen?")])
+    assert line["end"] == 10.0 and 1.0 <= 10.0 - line["start"] <= 6.0
+    assert line["estimated"] is True
+
+
+def test_estimated_lines_are_reported(tmp_path, capsys):
+    d = tmp_path / "c1"
+    d.mkdir()
+    (d / "events.jsonl").write_text(json.dumps(ev("agent_said", 10.0, text="Guten Tag.")) + "\n", encoding="utf-8")
+    assert main(["c1", "--part", "call1"], root=tmp_path, translate=lambda t, k, r: ["Good day."]) == 0
+    assert 'untimed: "Guten Tag." at 10.0s' in capsys.readouterr().out

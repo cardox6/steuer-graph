@@ -30,32 +30,53 @@ class TranslatorError(Exception):
     """Azure Translator refused or failed. The message never contains the key."""
 
 
+CHARS_PER_S = 14  # German at a calm phone pace
+
+
+def _estimated_span(text: str) -> float:
+    """How long a line takes to say, for a line whose speaking state is missing."""
+    return min(6.0, max(1.0, len(text) / CHARS_PER_S))
+
+
 def build_lines(events: list[dict]) -> list[dict]:
-    """One line per final transcript, timed by its speaker's `speaking` state."""
-    lines = []
-    bound: set[int] = set()
+    """One line per speaking turn, timed by its speaker's `speaking` state.
+
+    A transcript binds to the latest `speaking` state of its speaker. If a line
+    already holds that state, speech recognition cut one turn into two
+    transcripts, and the text joins that line. A transcript with no speaking
+    state before it gets an estimated span ending at the transcript, marked
+    `estimated`, so the replay still shows it.
+    """
+    lines: list[dict] = []
+    line_of: dict[int, int] = {}  # speaking-state index -> its line
     for i, ev in enumerate(events):
         side = ev.get("type", "").removesuffix("_said")
         if side not in WHO or not ev.get("text") or ev["type"] == side:
             continue
         state_type = f"{side}_state"
-        start_at = next(
+        latest = next(
             (j for j in range(i - 1, -1, -1)
-             if j not in bound and events[j].get("type") == state_type
-             and events[j].get("state") == "speaking" and events[j]["t"] <= ev["t"]),
+             if events[j].get("type") == state_type and events[j].get("state") == "speaking"
+             and events[j]["t"] <= ev["t"]),
             None,
         )
-        if start_at is None:
-            start, end = ev["t"], ev["t"]
+        if latest is not None and latest in line_of:
+            line = lines[line_of[latest]]
+            line["de"] = f"{line['de']} {ev['text']}"
+            line["end"] = max(line["end"], ev["t"])
+            continue
+        if latest is None:
+            line = {"who": WHO[side], "start": round(max(0.0, ev["t"] - _estimated_span(ev["text"])), 3),
+                    "end": ev["t"], "de": ev["text"], "estimated": True}
         else:
-            bound.add(start_at)
-            start = events[start_at]["t"]
             end = next(
-                (e["t"] for e in events[start_at + 1:]
+                (e["t"] for e in events[latest + 1:]
                  if e.get("type") == state_type and e.get("state") != "speaking"),
                 ev["t"],
             )
-        lines.append({"who": WHO[side], "start": start, "end": end, "de": ev["text"]})
+            line = {"who": WHO[side], "start": events[latest]["t"], "end": end, "de": ev["text"]}
+            line_of[latest] = len(lines)
+        lines.append(line)
     return lines
 
 
@@ -128,6 +149,9 @@ def main(argv: list[str] | None = None, root: Path | None = None, translate=tran
     script = json.loads(STORY.read_text(encoding="utf-8"))[args.part]
 
     lines = build_lines(events)
+    for line in lines:
+        if line.get("estimated"):
+            print(f'untimed: "{line["de"]}" at {line["end"]}s (no speaking state; shown for an estimated span)')
     jonas = [l for l in lines if l["who"] == "jonas"]
     for line, k in zip(jonas, match_script([l["de"] for l in jonas], script)):
         if k is None:
