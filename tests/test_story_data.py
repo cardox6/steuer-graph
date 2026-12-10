@@ -14,6 +14,8 @@ from neo4j import GraphDatabase
 from app.main import app
 from scripts import post_arrives, reset_demo
 
+pytestmark = pytest.mark.aura
+
 
 @pytest.fixture(scope="module")
 def client():

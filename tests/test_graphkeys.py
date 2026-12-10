@@ -1,6 +1,6 @@
 """Node keys and relationships the stage animates, derived from the rows a query returned."""
 
-from app.graphkeys import missing_graph, status_graph, strip_private, why_graph
+from app.graphkeys import missing_graph, status_graph, why_graph
 
 ROW = {
     "mandant_id": "M002", "name": "Jonas Brückner", "typ": "Privatperson",
@@ -23,12 +23,6 @@ def test_status_graph_walks_from_client_to_receipts():
         assert rel in g["rels"]
     assert set(g["nodes"]) >= {"Mandant:M002", "Beleg:B004", "Paragraph:35a", "Interaction:I003"}
     assert g["states"] == {"Beleg:B004": "fehlt"}
-
-
-def test_strip_private_removes_underscore_keys_at_any_depth():
-    s = strip_private(ROW)
-    assert s["faelle"][0]["belege"][0] == {"art": "Handwerkerrechnung", "status": "fehlt"}
-    assert "_paragraphen" not in s["faelle"][0] and "_id" not in s["letzte_anrufe"][0]
 
 
 def test_why_graph_has_citations_and_governed_cases():

@@ -14,6 +14,7 @@ from neo4j import GraphDatabase
 from app.main import app
 
 load_dotenv()
+pytestmark = pytest.mark.aura
 
 
 @pytest.fixture()
@@ -58,9 +59,9 @@ def test_query_without_call_header_logs_nothing(client):
     assert [e["type"] for e in client.get("/calls/t1/events").json()] == ["call_started"]
 
 
-def test_bad_call_id_is_400(client):
+def test_bad_call_id_is_422(client):
     r = client.post("/events", json={"call": "../x", "type": "call_started", "ts": 1, "src": "agent"})
-    assert r.status_code == 400
+    assert r.status_code == 422
 
 
 def test_event_for_unknown_call_is_404(client):
@@ -157,14 +158,15 @@ def test_snapshot_paragraphs_carry_their_spoken_name(client):
 def test_call_is_registered_before_its_snapshot_is_read(client, monkeypatch, tmp_path):
     """Events that arrive while the call_started snapshot query runs must not be lost."""
     import app.main as main
+    import app.stage_routes as stage_routes
 
     seen = {}
 
-    async def slow_snapshot():
+    async def slow_snapshot(graph):
         seen["added"] = main.app.state.feed.add({"call": "race1", "type": "agent_state", "ts": time.time(), "src": "agent", "state": "speaking"})
         return {"nodes": [], "rels": []}
 
-    monkeypatch.setattr(main, "snapshot", slow_snapshot)
+    monkeypatch.setattr(stage_routes, "snapshot", slow_snapshot)
     _start(client, "race1")
     assert seen["added"] is not None
     assert [e["type"] for e in client.get("/calls/race1/events").json()] == ["call_started", "agent_state"]
