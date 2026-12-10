@@ -125,6 +125,14 @@ FEHLER = (
     "Kollegin an."
 )
 
+# The API answers 409 when a name fits several clients and 422 when it is too
+# short to mean anyone. Lena then asks again, and never offers other names.
+UNKLAR = (
+    "[STEUERUNG – NICHT VORLESEN] Der Name passt nicht eindeutig zu einem "
+    "Mandanten. Bitte den Anrufer freundlich um seinen vollständigen Namen und "
+    "nenne keine anderen Mandanten."
+)
+
 INSTRUCTIONS = """\
 Du bist Lena, die freundliche Telefonassistentin einer Steuerkanzlei.
 Stimme: ruhig, warm und professionell, im ganzen Gespräch gleichbleibend – dieselbe Tonhöhe, dasselbe mittlere Tempo, dieselbe Lautstärke.
@@ -228,11 +236,14 @@ def _segment(value: str) -> str:
     return seg.replace(".", "%2E") if seg in (".", "..") else seg
 
 
-async def _get(context: RunContext, tool: str, args: dict, path: str) -> str:
+async def _get(context: RunContext, tool: str, args: dict, path: str, unklar: str = UNKLAR) -> str:
+    """GET a route; turn refusals into control text. `unklar` answers 409/422 (an unclear name)."""
     try:
         resp = await _api(context, tool, args, "GET", path)
         if resp.status_code == 404:
             return FEHLER
+        if resp.status_code in (409, 422):
+            return unklar
         resp.raise_for_status()
         return resp.text
     except TimeoutError:
@@ -256,7 +267,7 @@ async def fehlende_belege(context: RunContext, mandant: str) -> str:
 @function_tool()
 async def paragraph_erklaeren(context: RunContext, paragraph: str) -> str:
     """Liefert Kontext zu einem EStG-Paragraphen: Thema, Zitierbeziehungen und betroffene Fälle. `paragraph` ist die Nummer, zum Beispiel "9" oder "35a"."""
-    return await _get(context, "paragraph_erklaeren", {"paragraph": paragraph}, f"/why/{_segment(paragraph)}")
+    return await _get(context, "paragraph_erklaeren", {"paragraph": paragraph}, f"/why/{_segment(paragraph)}", unklar=FEHLER)
 
 
 @function_tool()

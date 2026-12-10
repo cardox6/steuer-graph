@@ -15,7 +15,7 @@ from pathlib import Path
 
 log = logging.getLogger("steuer-graph.feed")
 
-CALL_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
+CALL_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
 def valid_call_id(call: object) -> bool:

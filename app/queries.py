@@ -17,16 +17,23 @@ def _fold(expr: str) -> str:
     return expr
 
 
-_folded = _fold("toLower(m.name)") + " CONTAINS " + _fold("toLower($mandant)")
-# A client by id, or by any part of the (folded) name — what the voice layer heard.
-MANDANT_MATCH = "WHERE m.id = $mandant OR " + _folded + "\n"
+_name = _fold("toLower(m.name)")
+_heard = _fold("toLower(trim($mandant))")
+
+# Candidate clients for what the voice layer heard: by id, or by any part of
+# the folded name. app/mandant.py picks exactly one of them or refuses, so a
+# short or empty name can never stand for several clients.
+RESOLVE_MANDANT = f"""
+MATCH (m:Mandant)
+WHERE m.id = $mandant OR {_name} CONTAINS {_heard}
+RETURN m.id AS id, m.id = $mandant AS by_id, {_name} = {_heard} AS exact
+"""
 
 # Full picture for a status call: cases with their Belege, Fristen, governing
-# paragraphs, and the last interactions (caller memory). Mandant is matched by
-# id or folded name (see MANDANT_MATCH), so the voice layer can pass what it heard.
+# paragraphs, and the last interactions (caller memory), for one resolved client.
 STATUS = """
-MATCH (m:Mandant)
-""" + MANDANT_MATCH + """OPTIONAL MATCH (m)-[:HAT_FALL]->(f:Fall)
+MATCH (m:Mandant {id: $mandant_id})
+OPTIONAL MATCH (m)-[:HAT_FALL]->(f:Fall)
 OPTIONAL MATCH (f)-[:HAT_BELEG]->(b:Beleg)
 OPTIONAL MATCH (f)-[:HAT_FRIST]->(fr:Frist)
 OPTIONAL MATCH (f)-[:GOVERNED_BY]->(p:Paragraph)
@@ -47,7 +54,8 @@ OPTIONAL MATCH (m)-[:CALLED]->(i:Interaction)
 WITH m, faelle, i ORDER BY i.datum DESC
 RETURN m.id AS mandant_id, m.name AS name, m.typ AS typ,
        [f IN faelle WHERE f.fall IS NOT NULL] AS faelle,
-       collect({_id: i.id, datum: toString(i.datum), zusammenfassung: i.zusammenfassung})[..3] AS letzte_anrufe
+       [a IN collect({_id: i.id, datum: toString(i.datum), zusammenfassung: i.zusammenfassung})
+        WHERE a._id IS NOT NULL][..3] AS letzte_anrufe
 """
 
 # Fields starting with "_" (ids) are for the stage's event feed only: the API
@@ -55,12 +63,12 @@ RETURN m.id AS mandant_id, m.name AS name, m.typ AS typ,
 
 # Only what's blocking: Belege with status 'fehlt', plus the deadline pressure.
 MISSING = """
-MATCH (m:Mandant)
-""" + MANDANT_MATCH + """MATCH (m)-[:HAT_FALL]->(f:Fall)-[:HAT_BELEG]->(b:Beleg {status: 'fehlt'})
+MATCH (m:Mandant {id: $mandant_id})
+MATCH (m)-[:HAT_FALL]->(f:Fall)-[:HAT_BELEG]->(b:Beleg {status: 'fehlt'})
 OPTIONAL MATCH (f)-[:HAT_FRIST]->(fr:Frist)
 RETURN m.name AS name, f.id AS fall, f.art AS fall_art,
        collect(DISTINCT b.art) AS fehlende_belege,
-       collect(DISTINCT {art: fr.art, datum: toString(fr.datum)}) AS fristen,
+       [x IN collect(DISTINCT {art: fr.art, datum: toString(fr.datum)}) WHERE x.art IS NOT NULL] AS fristen,
        m.id AS _mandant_id, collect(DISTINCT b.id) AS _beleg_ids, collect(DISTINCT fr.id) AS _frist_ids
 """
 
@@ -76,14 +84,14 @@ RETURN p.id AS paragraph, p.titel AS titel,
        coalesce(p.kurzname, CASE WHEN p.titel <> '' THEN p.titel END) AS thema,
        collect(DISTINCT out.id) AS verweist_auf,
        collect(DISTINCT inp.id) AS verwiesen_von,
-       collect(DISTINCT {fall: f.id, art: f.art, mandant: m.name, _mandant_id: m.id}) AS betroffene_faelle
+       [x IN collect(DISTINCT {fall: f.id, art: f.art, mandant: m.name, _mandant_id: m.id})
+        WHERE x.fall IS NOT NULL] AS betroffene_faelle
 """
 
-# Write path for the voice layer: one Interaction per call, same Mandant
-# matching as STATUS so the agent can pass a spoken name or an id.
+# Write path for the voice layer: one Interaction per call, for one resolved client.
 LOG_INTERACTION = """
-MATCH (m:Mandant)
-""" + MANDANT_MATCH + """CREATE (i:Interaction {id: randomUUID(), datum: datetime(), zusammenfassung: $zusammenfassung})
+MATCH (m:Mandant {id: $mandant_id})
+CREATE (i:Interaction {id: randomUUID(), datum: datetime(), zusammenfassung: $zusammenfassung})
 MERGE (m)-[:CALLED]->(i)
 RETURN m.id AS mandant_id, i.id AS interaction_id, toString(i.datum) AS datum
 """

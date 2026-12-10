@@ -67,3 +67,42 @@ def fake_client(status=200, delay=0.0, seen=None, body=b"{}"):
             return await self._answer(method, url, kw)
 
     return FakeClient
+
+
+class FakeGraph:
+    """A stand-in for app.db.Graph: answers each fixed query from a table, records every call.
+
+    `answers` maps a query constant (e.g. queries.STATUS) to its rows, or to a
+    function of the params that returns rows. `down=True` makes every call raise
+    DatabaseUnavailable, like a paused Aura instance.
+    """
+
+    def __init__(self, answers=None, down=False):
+        self.answers = answers or {}
+        self.down = down
+        self.calls = []  # (kind, query, params)
+
+    async def _run(self, kind, query, params):
+        from app.db import DatabaseUnavailable, QueryResult
+
+        self.calls.append((kind, query, params))
+        if self.down:
+            raise DatabaseUnavailable("paused")
+        rows = self.answers.get(query, [])
+        rows = rows(params) if callable(rows) else rows
+        return QueryResult(rows=[dict(r) for r in rows], ms=5, server_ms=2)
+
+    async def read(self, query, **params):
+        return await self._run("read", query, params)
+
+    async def write(self, query, **params):
+        return await self._run("write", query, params)
+
+    async def ping(self):
+        from app.db import DatabaseUnavailable
+
+        if self.down:
+            raise DatabaseUnavailable("paused")
+
+    def writes(self):
+        return [c for c in self.calls if c[0] == "write"]

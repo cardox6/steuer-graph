@@ -10,6 +10,7 @@ from neo4j import GraphDatabase
 from app.main import app
 
 load_dotenv()
+pytestmark = pytest.mark.aura
 DB = os.environ.get("NEO4J_DATABASE")
 
 

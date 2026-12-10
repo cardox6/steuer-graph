@@ -3,24 +3,13 @@
 Queries return a few private fields (keys starting with "_", e.g. a Beleg's id)
 next to what Lena reads. The functions here turn those rows into node keys
 ("<Label>:<id>") and relationship triples ([fromKey, TYPE, toKey]) for the
-event feed; `strip_private` removes the private fields before the agent sees
-the response, so Lena never reads an id aloud.
+event feed. The routes' response models (app/models.py) leave the private
+fields out of every answer, so Lena never reads an id aloud.
 """
-
-from typing import Any
 
 
 def node_key(label: str, id: str) -> str:
     return f"{label}:{id}"
-
-
-def strip_private(obj: Any) -> Any:
-    """Drop every dict key starting with '_', at any depth."""
-    if isinstance(obj, dict):
-        return {k: strip_private(v) for k, v in obj.items() if not k.startswith("_")}
-    if isinstance(obj, list):
-        return [strip_private(v) for v in obj]
-    return obj
 
 
 class _Graph:

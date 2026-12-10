@@ -144,7 +144,7 @@ On Windows, `.\demo.ps1` starts the API in a second PowerShell window and the ag
 Other scripts:
 
 ```bash
-uv run pytest                          # 2 tests for POST /interaction, against the Aura instance in .env (they delete what they create)
+uv run pytest                          # offline API contract tests, plus live tests against Aura (skipped while it is paused; they delete what they create)
 uv run python scripts/reset_demo.py    # delete agent-written calls, keep the 5 seeded ones
 ```
 
@@ -152,12 +152,17 @@ uv run python scripts/reset_demo.py    # delete agent-written calls, keep the 5 
 
 | Method | Path | Returns |
 |---|---|---|
-| `GET` | `/status/{mandant}` | the client, their cases with documents, deadlines and governing sections, and the last three calls. 404 if no client matches. |
-| `GET` | `/missing/{mandant}` | missing documents per case, with that case's deadlines. An empty list if nothing is missing or no client matches. |
-| `GET` | `/why/{paragraph}` | a section's title and spoken label, the sections it cites and is cited by, and the cases it governs. Takes `9` or `§ 9`. 404 if it's not in the graph. |
-| `POST` | `/interaction` | stores `{"mandant", "zusammenfassung"}` as an `Interaction` node with a `CALLED` edge. 201 with both ids, 404 if no client matches. |
+| `GET` | `/status/{mandant}` | the client, their cases with documents, deadlines and governing sections, and the last three calls. |
+| `GET` | `/missing/{mandant}` | missing documents per case, with that case's deadlines. An empty list if nothing is missing. |
+| `GET` | `/why/{paragraph}` | a section's title and spoken label, the sections it cites and is cited by, and the cases it governs. Takes `35a`, `§ 35a` or `35 a`. 404 if it's not in the graph. |
+| `POST` | `/interaction` | stores `{"mandant", "zusammenfassung"}` as an `Interaction` node with a `CALLED` edge. 201 with both ids. |
+| `GET` | `/health` | 200 when Neo4j answers, 503 when it doesn't. |
 
-`{mandant}` can be a client id (`M002`) or part of the name, matched ignoring case and umlaut spelling (`Brückner`, `Bruckner` and `Brueckner` all match), so the agent can pass what it heard. For example, from the seed data:
+`{mandant}` is a client id (`M002`) or the name as the agent heard it, ignoring case and umlaut spelling (`Brückner`, `Bruckner` and `Brueckner` all match). One rule picks the client for every route ([app/mandant.py](app/mandant.py)): an exact id wins, then an exact name, then a partial name if only one client fits. No match is a 404. A name that fits several clients is a 409, and Lena asks for the full name without naming anyone else. A name under two characters is a 422. If Neo4j can't be reached, every route answers 503 with `Retry-After`.
+
+The response models in [app/models.py](app/models.py) are the contract with the agent, and OpenAPI docs are at `/docs`. The stage's routes (`/events`, `/ws`, `/graph`, `/calls/...`) are described in [docs/STAGE.md](docs/STAGE.md). Set `STAGE_FEED=0` to leave them out. Request bodies over 1 MB get a 413.
+
+For example, from the seed data:
 
 ```bash
 curl http://127.0.0.1:8000/missing/M002
@@ -172,11 +177,23 @@ curl http://127.0.0.1:8000/missing/M002
       "fall": "F002",
       "fall_art": "ESt-Erklärung 2025",
       "fehlende_belege": ["Handwerkerrechnung", "Nachweis Fahrtkosten"],
-      "fristen": [{"art": "Abgabefrist ESt 2025", "datum": "2026-09-30"}]
+      "fristen": [
+        {"art": "Abgabefrist ESt 2025", "datum": "2027-03-01"},
+        {"art": "Belege an Kanzlei", "datum": "2027-01-15"}
+      ]
     }
   ]
 }
 ```
+
+## Security
+
+The API has no authentication, on purpose. It binds to 127.0.0.1, and its only clients, the voice agent and the stage, run on the same machine. A key would stop no one that the loopback address doesn't already stop. Two things change that:
+
+- **The API leaves the machine.** Before deploying it (for example to Azure Container Apps), set `STAGE_FEED=0` and give the API internal ingress, so only the agent can reach it. If it must be public, require a shared key from Key Vault and compare it with `secrets.compare_digest`.
+- **Real callers.** The bigger gap is the caller, not the API: Lena reads a case to anyone who says a client's name. A tax firm would verify the caller first, for example by calling back the stored number or asking for a PIN.
+
+What the API already does: user input reaches Neo4j only as query parameters, the agent escapes every tool argument as a single URL segment, the stage's WebSocket accepts only local pages, and request bodies are capped at 1 MB.
 
 ## Queries to try in the Neo4j console
 
@@ -218,21 +235,21 @@ RETURN i.datum, i.zusammenfassung ORDER BY i.datum DESC
 
 ## What I'd build next
 
-- Real caller identification. The agent asks for a name, and the API matches it by id or by a case-insensitive substring of the name. `/status` answers with the first match, and `POST /interaction` writes to every client that matches. On a phone line I'd identify the caller from their number plus a second factor, and require exactly one match before reading or writing anything.
+- Real caller identification. The agent asks for a name, and the API reads and writes only when that name fits exactly one client. On a phone line I'd identify the caller from their number plus a second factor before reading anything.
 - Phone calls instead of the browser, with Twilio SIP into LiveKit.
 - A cascaded German pipeline (Deepgram speech-to-text, an LLM, ElevenLabs text-to-speech) instead of speech to speech, for more control over German recognition and pronunciation. The design doc keeps this as the upgrade path.
 - Better citation parsing. The regex only takes the first number after "§§", can't tell an EStG reference from a reference into another law that uses the same number, and works on whole sections, not on individual Absätze.
-- Tests that don't need a live Aura instance (Neo4j in Docker), covering the read endpoints too, and auth on the API. Right now it's open and meant to run next to the agent on one machine.
+- Run the live tests against Neo4j in Docker, so they don't depend on a cloud instance. The API's contract tests already run without a database.
 
 ## Repository layout
 
 ```
-app/        FastAPI app (main.py) and every Cypher query the API runs (queries.py)
+app/        FastAPI app: voice and stage routes, the client-matching rule (mandant.py), models, and every Cypher query (queries.py)
 voice/      LiveKit voice agent
 seed/       seed.cypher and the script that runs it
 ingest/     EStG XML parser for the legal subgraph
 scripts/    reset_demo.py
-tests/      tests for POST /interaction (live Aura)
+tests/      offline contract tests, plus live tests marked `aura`
 docs/       demo runbook, voice-layer design spec and implementation plan
 ```
 
