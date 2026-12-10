@@ -66,6 +66,11 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("call")
     args = p.parse_args(argv)
+    from app.feed import valid_call_id
+
+    if not valid_call_id(args.call):
+        print(f"bad call id: {args.call!r}")
+        return 1
     d = (root or Path(os.environ.get("RECORDINGS_DIR", "recordings"))) / args.call
     for name in ("call.json", "audio.json", "audio.ogg", "events.jsonl"):
         if not (d / name).exists():
@@ -90,4 +95,5 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     sys.exit(main())

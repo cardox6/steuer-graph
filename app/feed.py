@@ -16,10 +16,13 @@ from pathlib import Path
 log = logging.getLogger("steuer-graph.feed")
 
 CALL_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+# On Windows these names are devices, not folders, whatever the case.
+WINDOWS_DEVICE = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])$", re.IGNORECASE)
 
 
 def valid_call_id(call: object) -> bool:
-    return isinstance(call, str) and CALL_ID.fullmatch(call) is not None
+    """A call id is also a folder name under recordings/, so it must be a safe one on every OS."""
+    return isinstance(call, str) and CALL_ID.fullmatch(call) is not None and not WINDOWS_DEVICE.fullmatch(call)
 
 
 class Feed:
@@ -35,10 +38,17 @@ class Feed:
             raise ValueError(f"bad call id: {call!r}")
         return self.root / call
 
-    def start_call(self, call: str, ts: float, snapshot: dict | None = None, provider: str = "") -> dict:
-        """Register a call and log call_started. The snapshot may follow later via save_graph,
-        so events that arrive while it is being read are not refused."""
+    def start_call(self, call: str, ts: float, snapshot: dict | None = None, provider: str = "") -> dict | None:
+        """Register a call and log call_started; None if the call already started.
+
+        The snapshot may follow later via save_graph, so events that arrive while
+        it is being read are not refused. A second call_started for the same call
+        changes nothing: its clock, sequence and starting graph stay the first ones.
+        """
         d = self._dir(call)
+        if self._known(call) is not None:
+            log.warning("repeated call_started ignored: %r", call)
+            return None
         d.mkdir(parents=True, exist_ok=True)
         (d / "call.json").write_text(json.dumps({"call": call, "started_ts": ts, "provider": provider}), encoding="utf-8")
         if snapshot is not None:
