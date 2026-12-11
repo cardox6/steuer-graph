@@ -43,6 +43,22 @@ export interface GraphView {
   pan(): Point
   zoom(): number
   colorOf(key: string): string
+  /** Every node key on stage. */
+  keys(): string[]
+  /** Full caption: the name drawn in the tag. */
+  caption(key: string): string
+  /** Node label (Mandant, Paragraph, ...). */
+  label(key: string): string
+  /** Lit at any time this replay, remembered nodes included. */
+  isLit(key: string): boolean
+}
+
+export const TAG_MIN_RADIUS = 18
+
+/** Story nodes get a tag once they are big enough on screen; paragraphs only when lit as well. */
+export function tagVisible(label: string, lit: boolean, screenRadius: number): boolean {
+  if (screenRadius < TAG_MIN_RADIUS) return false
+  return label === 'Paragraph' ? lit : true
 }
 
 interface Anim {
@@ -59,6 +75,7 @@ export class Overlay {
   private particles: Particle[] = []
   private breathing = new Set<string>()
   private view: View = { w: 0, h: 0 }
+  private tagSince = new Map<string, number>()
 
   constructor(private canvas: HTMLCanvasElement, private graph: GraphView, private onLand?: (key: string) => void) {
     this.ctx = canvas.getContext('2d')!
@@ -80,6 +97,7 @@ export class Overlay {
     this.breathing.clear()
     this.anims = []
     this.particles = []
+    this.tagSince.clear()
   }
 
   private screen(key: string): Point | undefined {
@@ -249,6 +267,33 @@ export class Overlay {
     }
   }
 
+  /** Name tags below visible nodes; each fades in over 300 ms from when it first showed. */
+  private drawTags(ctx: CanvasRenderingContext2D, now: number) {
+    const g = this.graph
+    const shown = new Set<string>()
+    ctx.font = `600 ${(26 * this.view.h) / 1080}px sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 4
+    for (const key of g.keys()) {
+      const rad = this.rad(key)
+      if (!tagVisible(g.label(key), g.isLit(key), rad)) continue
+      const p = this.screen(key)
+      if (!p) continue
+      shown.add(key)
+      if (!this.tagSince.has(key)) this.tagSince.set(key, now)
+      ctx.globalAlpha = clamp01((now - this.tagSince.get(key)!) / 300)
+      const y = p.y + rad + 8
+      ctx.strokeStyle = '#0b0f1a'
+      ctx.strokeText(g.caption(key), p.x, y)
+      ctx.fillStyle = '#e6edf7'
+      ctx.fillText(g.caption(key), p.x, y)
+    }
+    ctx.globalAlpha = 1
+    for (const key of this.tagSince.keys()) if (!shown.has(key)) this.tagSince.delete(key)
+  }
+
   private frame(now: number) {
     const dpr = window.devicePixelRatio || 1
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight
@@ -277,6 +322,8 @@ export class Overlay {
       if (t < 1) live.push(a)
     }
     this.anims = live
+
+    this.drawTags(ctx, now)
 
     this.particles = this.particles.filter((p) => now - p.born < p.life)
     for (const p of this.particles) {

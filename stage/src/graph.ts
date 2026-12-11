@@ -41,6 +41,7 @@ export function createGraph(
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let destroyed = false
   const labels = new Map<string, string>()
+  const captions = new Map<string, string>()
 
   const colorOf = (key: string): string => {
     const label = labels.get(key) ?? labelOf(key)
@@ -51,12 +52,14 @@ export function createGraph(
 
   const toNode = (n: StageNode): Node => {
     labels.set(n.key, n.label)
+    captions.set(n.key, n.caption)
     if (n.status) status.set(n.key, n.status)
     const p = positions?.[n.key]
     return {
       id: n.key,
       size: SIZE[n.label] ?? 22,
-      captions: [{ value: n.caption }],
+      // Story-node names are overlay tags (readable when zoomed out); only paragraphs keep NVL's caption.
+      captions: n.label === 'Paragraph' ? [{ value: n.caption }] : [],
       ...nodeStyle(n.key),
       ...(p ? { x: p.x, y: p.y } : {}),
     } as Node
@@ -103,6 +106,10 @@ export function createGraph(
       pan: () => nvl.getPan(),
       zoom: () => nvl.getScale(),
       colorOf,
+      keys: () => [...labels.keys()],
+      caption: (key) => captions.get(key) ?? '',
+      label: (key) => labels.get(key) ?? labelOf(key),
+      isLit: (key) => litAt.has(key),
     },
     light(keys, instant = false) {
       const now = performance.now()
