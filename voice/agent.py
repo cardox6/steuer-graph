@@ -185,6 +185,25 @@ class CallState:
     reporter: Reporter | None = None
     # One HTTP client for the whole call, built off the event loop (see _http).
     http: "asyncio.Future[httpx.AsyncClient] | None" = None
+    # The client's name as the graph spells it, once a lookup matched. Later
+    # tools send this instead of what the model heard: a misheard name must not
+    # break a call that already found its client.
+    mandant: str | None = None
+
+
+def _mandant(context: RunContext, heard: str) -> str:
+    """The name to send: the matched client's, else the one the model heard."""
+    return getattr(context.userdata, "mandant", None) or heard
+
+
+def _remember(context: RunContext, raw: str) -> None:
+    """Keep the graph's spelling of the client from a successful lookup."""
+    try:
+        name = json.loads(raw).get("name")
+    except (json.JSONDecodeError, AttributeError):
+        return
+    if isinstance(name, str) and name:
+        context.userdata.mandant = name
 
 
 async def _http(state: CallState) -> httpx.AsyncClient:
@@ -273,12 +292,17 @@ async def _get(
 @function_tool()
 async def status_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert den vollständigen Fallstatus eines Mandanten: Fälle, Belege, Fristen, relevante EStG-Paragraphen und die letzten Anrufe. `mandant` ist der Name oder die Mandanten-ID, wie der Anrufer sich vorgestellt hat."""
-    return await _get(context, "status_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
+    mandant = _mandant(context, mandant)
+    raw = await _get(context, "status_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
+    if not raw.startswith("[STEUERUNG"):
+        _remember(context, raw)
+    return raw
 
 
 @function_tool()
 async def fehlende_belege(context: RunContext, mandant: str) -> str:
     """Liefert nur die noch fehlenden Belege eines Mandanten samt zugehöriger Fristen. Für die Frage "Was fehlt noch?"."""
+    mandant = _mandant(context, mandant)
     return await _get(context, "fehlende_belege", {"mandant": mandant}, f"/missing/{_segment(mandant)}")
 
 
@@ -291,9 +315,11 @@ async def paragraph_erklaeren(context: RunContext, paragraph: str) -> str:
 @function_tool()
 async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert die Zusammenfassungen der letzten Anrufe dieses Mandanten bei der Kanzlei, neueste zuerst. Nutze dieses Werkzeug bei Fragen zu früheren Gesprächen, zum Beispiel "Was hatten wir beim letzten Anruf besprochen?"."""
+    mandant = _mandant(context, mandant)
     raw = await _get(context, "letzte_anrufe_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
     if raw.startswith("[STEUERUNG"):
         return raw
+    _remember(context, raw)
     try:
         anrufe = json.loads(raw).get("letzte_anrufe") or []
     except json.JSONDecodeError:
@@ -306,7 +332,7 @@ async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
 @function_tool()
 async def anruf_protokollieren(context: RunContext, mandant: str, zusammenfassung: str) -> str:
     """Speichert am Gesprächsende eine einzeilige deutsche Zusammenfassung dieses Anrufs für den Mandanten. Vor der Verabschiedung genau einmal aufrufen."""
-    body = {"mandant": mandant, "zusammenfassung": zusammenfassung}
+    body = {"mandant": _mandant(context, mandant), "zusammenfassung": zusammenfassung}
     try:
         resp = await _api(context, "anruf_protokollieren", body, "POST", "/interaction", json=body)
         if resp.status_code == 404:
