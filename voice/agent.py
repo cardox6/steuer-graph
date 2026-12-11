@@ -25,7 +25,9 @@ from livekit.plugins import openai
 from openai.types.realtime import AudioTranscription
 from openai.types.realtime.realtime_audio_input_turn_detection import SemanticVad
 
-from voice.feed import Reporter, attach, make_call_id, save_recording
+# Run as `python voice/agent.py`, Python puts voice/ on the path, not the repo root.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from voice.feed import Reporter, attach, make_call_id, save_recording  # noqa: E402
 
 load_dotenv()
 
@@ -133,6 +135,16 @@ UNKLAR = (
     "nenne keine anderen Mandanten."
 )
 
+# The API answers 404 when no client has this name. That is no outage: the
+# model most likely misheard the name (in one test call it turned "Brückner"
+# into "Bögner"). Spelled letters survive the audio far better than the name.
+UNBEKANNT = (
+    "[STEUERUNG – NICHT VORLESEN] Unter diesem Namen ist kein Mandant zu finden; "
+    "vermutlich wurde der Name falsch verstanden. Bitte den Anrufer freundlich, "
+    "seinen Nachnamen zu buchstabieren, und frage dann mit dem buchstabierten "
+    "Namen erneut ab. Nenne keine anderen Mandanten."
+)
+
 INSTRUCTIONS = """\
 Du bist Lena, die freundliche Telefonassistentin einer Steuerkanzlei.
 Stimme: ruhig, warm und professionell, im ganzen Gespräch gleichbleibend – dieselbe Tonhöhe, dasselbe mittlere Tempo, dieselbe Lautstärke.
@@ -236,12 +248,17 @@ def _segment(value: str) -> str:
     return seg.replace(".", "%2E") if seg in (".", "..") else seg
 
 
-async def _get(context: RunContext, tool: str, args: dict, path: str, unklar: str = UNKLAR) -> str:
-    """GET a route; turn refusals into control text. `unklar` answers 409/422 (an unclear name)."""
+async def _get(
+    context: RunContext, tool: str, args: dict, path: str, unklar: str = UNKLAR, unbekannt: str = UNBEKANNT
+) -> str:
+    """GET a route; turn refusals into control text.
+
+    `unbekannt` answers 404 (no client by this name), `unklar` 409/422 (an unclear name).
+    """
     try:
         resp = await _api(context, tool, args, "GET", path)
         if resp.status_code == 404:
-            return FEHLER
+            return unbekannt
         if resp.status_code in (409, 422):
             return unklar
         resp.raise_for_status()
@@ -267,7 +284,7 @@ async def fehlende_belege(context: RunContext, mandant: str) -> str:
 @function_tool()
 async def paragraph_erklaeren(context: RunContext, paragraph: str) -> str:
     """Liefert Kontext zu einem EStG-Paragraphen: Thema, Zitierbeziehungen und betroffene Fälle. `paragraph` ist die Nummer, zum Beispiel "9" oder "35a"."""
-    return await _get(context, "paragraph_erklaeren", {"paragraph": paragraph}, f"/why/{_segment(paragraph)}", unklar=FEHLER)
+    return await _get(context, "paragraph_erklaeren", {"paragraph": paragraph}, f"/why/{_segment(paragraph)}", unklar=FEHLER, unbekannt=FEHLER)
 
 
 @function_tool()
@@ -291,6 +308,9 @@ async def anruf_protokollieren(context: RunContext, mandant: str, zusammenfassun
     body = {"mandant": mandant, "zusammenfassung": zusammenfassung}
     try:
         resp = await _api(context, "anruf_protokollieren", body, "POST", "/interaction", json=body)
+        if resp.status_code == 404:
+            # Nothing is saved yet: keep the line open so Lena can ask and log again.
+            return UNBEKANNT
         resp.raise_for_status()
         antwort = "[STEUERUNG – NICHT VORLESEN] Zusammenfassung gespeichert. Verabschiede dich freundlich."
     except (TimeoutError, httpx.HTTPError):
