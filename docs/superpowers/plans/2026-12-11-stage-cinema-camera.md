@@ -88,8 +88,10 @@ test('crop zooms in without moving the centre', () => {
   expect(toScreen({ x: 500, y: 250 }, { x: b.x, y: b.y }, b.zoom, view).y).toBeCloseTo(395)
 })
 test('no points, no camera', () => expect(fitCamera([], safeArea(1920, 1080), view)).toBeNull())
-test('zoom interpolates geometrically', () =>
-  expect(lerpCamera({ zoom: 1, x: 0, y: 0 }, { zoom: 4, x: 10, y: 20 }, 0.5)).toEqual({ zoom: 2, x: 5, y: 10 }))
+test('zoom interpolates geometrically', () => {
+  const c = lerpCamera({ zoom: 1, x: 0, y: 0 }, { zoom: 4, x: 10, y: 20 }, 0.5)
+  expect(c.zoom).toBeCloseTo(2); expect(c.x).toBe(5); expect(c.y).toBe(10)
+})
 test('a law lookup starts at its paragraph', () =>
   expect(originOf({ type: 'query', endpoint: 'why', params: { paragraph: '9' }, nodes: ['Mandant:M002', 'Paragraph:9'] } as any)).toBe('Paragraph:9'))
 test('other lookups start at the client', () =>
@@ -245,17 +247,17 @@ Write each test body from the comment, with the exact numbers given.
 ### Task 4: Afterglow
 
 **Files:**
+- Create: `stage/src/glow.ts` (no DOM, so vitest can import it; `graph.ts` imports NVL)
 - Modify: `stage/src/graph.ts`, `stage/src/stage.ts`
 - Test: `stage/test/glow.test.ts`
 
 **Interfaces:**
 - Produces:
-  - `glowLevel(litAt: number | undefined, now: number): number`, exported from `graph.ts`;
-  - constants `DIM = 0.3`, `REMEMBERED = 0.75`, `ACTIVE_MS = 2500`;
+  - `glowLevel(litAt: number | undefined, now: number): number` in `glow.ts`;
+  - constants `DIM = 0.3`, `REMEMBERED = 0.75`, `ACTIVE_MS = 2500` in `glow.ts` (`graph.ts` drops its own `DIM` and imports these);
   - `Graph.light(keys: string[], instant?: boolean): void`;
   - `createGraph(container, snapshot, positions?, onActive?: (key: string) => void)`.
 
-`graph.ts` imports NVL, which may need a DOM. If importing it under node fails, move `glowLevel` and its constants into a new DOM-free `stage/src/glow.ts`, and have `graph.ts` import from there. Record that as a ruling.
 
 - [ ] **Step 1: Write the failing tests**
 
