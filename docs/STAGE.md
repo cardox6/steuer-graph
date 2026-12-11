@@ -1,6 +1,6 @@
 # The talk stage: recording the demo
 
-The talk demo is a recorded video of two real calls. Jonas Brückner calls Lena, the agent. Next to the call, a graph view shows each query and write as it happens. The view is driven only by events the agent and the API logged during the call: nothing on screen is staged by hand. Camera direction moves the camera and nothing else.
+The talk demo is a recorded video of two real calls. Jonas Weber calls Lena, the agent. Next to the call, a graph view shows each query and write as it happens. The view is driven only by events the agent and the API logged during the call: nothing on screen is staged by hand. Camera direction moves the camera and nothing else.
 
 Everything for one call lives in `recordings/<call_id>/`, which git ignores:
 

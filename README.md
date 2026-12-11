@@ -158,7 +158,7 @@ uv run python scripts/reset_demo.py    # delete agent-written calls, keep the 5 
 | `POST` | `/interaction` | stores `{"mandant", "zusammenfassung"}` as an `Interaction` node with a `CALLED` edge. 201 with both ids. |
 | `GET` | `/health` | 200 when Neo4j answers, 503 when it doesn't. |
 
-`{mandant}` is a client id (`M002`) or the name as the agent heard it, ignoring case and umlaut spelling (`Brückner`, `Bruckner` and `Brueckner` all match). One rule picks the client for every route ([app/mandant.py](app/mandant.py)): an exact id wins, then an exact name, then a partial name if only one client fits. No match is a 404. A name that fits several clients is a 409, and Lena asks for the full name without naming anyone else. A name under two characters is a 422. If Neo4j can't be reached, every route answers 503 with `Retry-After`.
+`{mandant}` is a client id (`M002`) or the name as the agent heard it, ignoring case and umlaut spelling (`Köhler`, `Kohler` and `Koehler` all match). One rule picks the client for every route ([app/mandant.py](app/mandant.py)): an exact id wins, then an exact name, then a partial name if only one client fits. No match is a 404. A name that fits several clients is a 409, and Lena asks for the full name without naming anyone else. A name under two characters is a 422. If Neo4j can't be reached, every route answers 503 with `Retry-After`.
 
 The response models in [app/models.py](app/models.py) are the contract with the agent, and OpenAPI docs are at `/docs`. The stage's routes (`/events`, `/ws`, `/graph`, `/calls/...`) are described in [docs/STAGE.md](docs/STAGE.md). Set `STAGE_FEED=0` to leave them out. Request bodies over 1 MB get a 413.
 
@@ -173,7 +173,7 @@ curl http://127.0.0.1:8000/missing/M002
   "mandant": "M002",
   "offene_punkte": [
     {
-      "name": "Jonas Brückner",
+      "name": "Jonas Weber",
       "fall": "F002",
       "fall_art": "ESt-Erklärung 2025",
       "fehlende_belege": ["Handwerkerrechnung", "Nachweis Fahrtkosten"],

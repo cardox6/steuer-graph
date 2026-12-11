@@ -4,7 +4,7 @@ import type { StageEvent } from '../src/types'
 
 const q = (o: Partial<StageEvent> = {}): StageEvent => ({
   call: 'c', seq: 3, t: 4.2, ts: 0, src: 'api', type: 'query',
-  endpoint: 'status', query: 'STATUS', params: { mandant: 'Jonas Brückner' }, ms: 120, server_ms: 20,
+  endpoint: 'status', query: 'STATUS', params: { mandant: 'Jonas Weber' }, ms: 120, server_ms: 20,
   nodes: ['Mandant:M002', 'Fall:F002', 'Beleg:B004', 'Beleg:B005', 'Interaction:I003'],
   rels: [['Mandant:M002', 'HAT_FALL', 'Fall:F002'], ['Fall:F002', 'HAT_BELEG', 'Beleg:B004'],
          ['Fall:F002', 'HAT_BELEG', 'Beleg:B005'], ['Mandant:M002', 'CALLED', 'Interaction:I003']],

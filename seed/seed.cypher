@@ -13,9 +13,9 @@ CREATE CONSTRAINT interaction_id IF NOT EXISTS FOR (i:Interaction) REQUIRE i.id 
 // ---------- 12 Mandanten ----------
 UNWIND [
   {id: 'M001', name: 'Greta Lindemann',   typ: 'Privatperson'},
-  {id: 'M002', name: 'Jonas Brückner',    typ: 'Privatperson'},
+  {id: 'M002', name: 'Jonas Weber',       typ: 'Privatperson'},
   {id: 'M003', name: 'Sabine Vogelsang',  typ: 'Einzelunternehmerin'},
-  {id: 'M004', name: 'Karl-Heinz Ott',    typ: 'Privatperson'},
+  {id: 'M004', name: 'Karl-Heinz Köhler', typ: 'Privatperson'},
   {id: 'M005', name: 'Miriam Schattner',  typ: 'Freiberuflerin'},
   {id: 'M006', name: 'Tobias Wendland',   typ: 'Privatperson'},
   {id: 'M007', name: 'Anneliese Kurz',    typ: 'Rentnerin'},

@@ -1,7 +1,7 @@
 """Which client did the caller mean? One rule for every tool.
 
 The voice layer passes what it heard: an id ("M002"), a full name, or part of
-one ("Bruckner"). Matching by part of a name finds the right client when one
+one ("Weber"). Matching by part of a name finds the right client when one
 name fits, but a short or empty name fits many. The rule:
 
 1. an exact id wins;

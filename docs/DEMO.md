@@ -24,7 +24,7 @@ Connect in the playground. Lena greets you and asks for your name.
 
 | You say | What happens |
 |---|---|
-| "Jonas Brückner" | name → `$mandant` parameter, nothing else |
+| "Jonas Weber" | name → `$mandant` parameter, nothing else |
 | "Wie ist der Stand meiner Steuererklärung?" | `status_abfragen` → `GET /status/…` |
 | "Was fehlt denn noch?" | `fehlende_belege` → `GET /missing/…` — Handwerkerrechnung, Fahrtkosten, Frist 1. März 2027, Belege bis 15. Januar |
 | "Warum ist Paragraph fünfunddreißig a für mich relevant?" | `paragraph_erklaeren` → `GET /why/35a` — legal subgraph on stage |
@@ -38,7 +38,7 @@ reviewed code in the repo."
 
 Reconnect (new room, fresh session — Lena has **zero** session memory).
 
-1. "Jonas Brückner."
+1. "Jonas Weber."
 2. **"Was hatten wir denn beim letzten Anruf besprochen?"** — Lena calls
    the dedicated `letzte_anrufe_abfragen` tool and reads back the summary
    **she herself wrote 60 seconds ago in Call 1**.

@@ -8,7 +8,7 @@ const P9: StageNode = { key: 'Paragraph:9', label: 'Paragraph', caption: '§ 9' 
 const P35a: StageNode = { key: 'Paragraph:35a', label: 'Paragraph', caption: '§ 35a', kurzname: 'Handwerker- und haushaltsnahe Leistungen' }
 const FR06: StageNode = { key: 'Frist:FR06', label: 'Frist', caption: 'Belege an Kanzlei · 15.01.2027' }
 
-test('umlaut spellings fold alike', () => expect(fold('Brückner')).toBe(fold('Brueckner')))
+test('umlaut spellings fold alike', () => expect(fold('Köhler')).toBe(fold('Koehler')))
 
 test('german numbers', () =>
   expect([9, 19, 35, 32].map(germanNumber)).toEqual(['neun', 'neunzehn', 'fünfunddreißig', 'zweiunddreißig']))
@@ -39,7 +39,7 @@ test('a deadline is hit by its month', () => {
 test('flash time follows the word position', () =>
   expect(flashTimes('abcdefghij', 10, 20, [{ key: 'k', index: 5 }])).toEqual([{ key: 'k', t: 15 }]))
 
-const snap = { nodes: [B004, P9, P35a, FR06, { key: 'Mandant:M002', label: 'Mandant', caption: 'Jonas Brückner' }], rels: [] }
+const snap = { nodes: [B004, P9, P35a, FR06, { key: 'Mandant:M002', label: 'Mandant', caption: 'Jonas Weber' }], rels: [] }
 const query = { type: 'query', seq: 1, t: 1, nodes: ['Mandant:M002', 'Beleg:B004'], rels: [], states: {} } as unknown as StageEvent
 const said = { type: 'agent_said', seq: 2, t: 6, text: 'Die Handwerkerrechnung fehlt noch.' } as unknown as StageEvent
 
