@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { overshoot, tagClearOfSubtitles, tagVisible, taggableKeys, toScreen } from '../src/motion'
+import { overshoot, placeTags, tagClearOfSubtitles, tagVisible, taggableKeys, toScreen } from '../src/motion'
 
 test('overshoot ends at 1 and goes past it on the way', () => {
   expect(overshoot(1)).toBeCloseTo(1)
@@ -35,4 +35,24 @@ test('a tag that would reach into the subtitle band is hidden', () => {
   // both scale with the screen height
   expect(tagClearOfSubtitles(1348, { w: 3840, h: 2160 })).toBe(true)
   expect(tagClearOfSubtitles(1349, { w: 3840, h: 2160 })).toBe(false)
+})
+
+// x is the tag's centre, y its top; rank compares left to right, higher first
+const box = (key: string, x: number, y: number, rank: number[], w = 100, h = 26) => ({ key, x, y, w, h, rank })
+
+test('of two overlapping tags, only the higher-ranked one is placed', () => {
+  expect(placeTags([box('low', 0, 0, [0, 0, 20]), box('high', 30, 10, [0, 1, 20])])).toEqual(['high'])
+})
+
+test('tags that do not touch are all placed', () => {
+  expect(placeTags([box('a', 0, 0, [0]), box('b', 0, 40, [0]), box('c', 200, 0, [0])]).sort()).toEqual(['a', 'b', 'c'])
+})
+
+test('rank compares its first entry before the later ones', () => {
+  expect(placeTags([box('big', 0, 0, [0, 1, 90]), box('shown', 10, 0, [1, 0, 20])])).toEqual(['shown'])
+})
+
+test('a tag skipped for an overlap does not block a third tag', () => {
+  const tags = [box('a', 0, 0, [3]), box('b', 80, 0, [2]), box('c', 160, 0, [1])]
+  expect(placeTags(tags).sort()).toEqual(['a', 'c'])
 })
