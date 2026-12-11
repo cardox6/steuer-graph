@@ -70,3 +70,12 @@ test('two shot cues for one seq are reported', () =>
   expect(bad({ shots: [{ seq: 7, list: [] }, { seq: 7, list: [] }] })).toEqual(['two shot cues for seq 7']))
 test('two camera cues for one seq are reported', () =>
   expect(bad({ camera: [{ seq: 7, fit: ['Mandant:M002'] }, { seq: 7, fit: ['Mandant:M002'] }] })).toEqual(['two camera cues for seq 7']))
+
+const q2 = { type: 'query', seq: 8, t: 20, endpoint: 'status', nodes: ['Mandant:M002'] } as any
+const q3 = { type: 'query', seq: 9, t: 30, endpoint: 'status', nodes: ['Mandant:M002'] } as any
+test('a forward position past several events settles on the last event\u2019s last shot', () =>
+  expect(settledShot([q, q2, q3], 32, {})).toEqual({ ...ruleShots(q3).at(-1)!, at: 0, ms: 0 }))
+test('a forward position follows a direction override of the last event it passed', () => {
+  const list = [{ shot: 'close', keys: ['Mandant:M002'], at: 0, ms: 500 }] as Shot[]
+  expect(settledShot([q, q2, q3], 31, { shots: [{ seq: 9, list }] })).toEqual({ ...list[0], at: 0, ms: 0 })
+})

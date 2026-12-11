@@ -125,7 +125,8 @@ async function replay(stage: Stage, call: string) {
 
   /** Rebuild the view at call time t: fresh state from the snapshot, every earlier event applied without animation. */
   const rebuild = (t: number) => {
-    if (stage.graph) positions = stage.graph.positions()
+    // merge: a graph that has not laid out yet reports no positions, and that must not erase the known ones
+    if (stage.graph) positions = { ...positions, ...stage.graph.positions() }
     stage.load(snapshot, { positions, carried, liveWords: false })
     hops.reset()
     for (const ev of events.filter((e) => e.t <= t).sort((a, b) => a.seq - b.seq)) {
@@ -153,6 +154,7 @@ async function replay(stage: Stage, call: string) {
         stage.handle(ev, true, adjust)
         hops.push(ev)
       }
+      cine.snap(settledShot(events, t, direction))
       last = t
     } else {
       for (const ev of dueEvents(events, last, t)) {

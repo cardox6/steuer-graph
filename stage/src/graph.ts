@@ -133,12 +133,12 @@ export function createGraph(
     },
     addNode(node, rels, revealAfterMs = 700) {
       // Place the new node beside the client it belongs to; the overlay draws the fall.
-      const anchor = rels.map((r) => (r[0] === node.key ? r[2] : r[0])).map((k) => cache.get(k)).find(Boolean)
+      const anchor = rels.map((r) => (r[0] === node.key ? r[2] : r[0])).map((k) => cache.get(k) ?? positions?.[k]).find(Boolean)
       const at = anchor ? { x: anchor.x + 90, y: anchor.y - 40 } : { x: 0, y: 0 }
       labels.set(node.key, node.label)
       pending.add(node.key)
       nvl.addAndUpdateElementsInGraph(
-        [{ ...toNode(node), color: BG, x: at.x, y: at.y } as Node],
+        [{ ...toNode(node), color: BG, ...(positions?.[node.key] ?? at) } as Node],
         rels.map(toRel).map((r) => ({ ...r, color: BG })),
       )
       const reveal = setTimeout(() => {

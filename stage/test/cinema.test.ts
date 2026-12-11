@@ -151,3 +151,13 @@ test('a long pause does not count as quiet time', () => {
   cine.update(29016, true)
   expect(sets.length).toBeGreaterThan(n)
 })
+
+test('snap drops shots still pending, so an old event\u2019s shots never fire after a skip', () => {
+  const { cine, sets, wide } = setup()
+  cine.update(0, true)
+  cine.play([close(['Paragraph:9'], 2000, 1000)], 0)
+  cine.snap({ shot: 'wide', at: 0, ms: 0 })
+  cine.update(1, true)
+  cine.update(3500, true)
+  expect(sets.every((c) => c.zoom === wide.zoom && c.x === wide.x && c.y === wide.y)).toBe(true)
+})
