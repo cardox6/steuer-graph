@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { overshoot, tagVisible, taggableKeys, toScreen } from '../src/motion'
+import { overshoot, tagClearOfSubtitles, tagVisible, taggableKeys, toScreen } from '../src/motion'
 
 test('overshoot ends at 1 and goes past it on the way', () => {
   expect(overshoot(1)).toBeCloseTo(1)
@@ -26,4 +26,13 @@ test('a pending key gets no tag; a revealed key does', () => {
   const keys = ['a', 'b', 'c']
   expect(taggableKeys(keys, new Set(['b']))).toEqual(['a', 'c'])
   expect(taggableKeys(keys, new Set())).toEqual(['a', 'b', 'c'])
+})
+
+test('a tag that would reach into the subtitle band is hidden', () => {
+  // 1080p: the band starts at 700 px and a tag is 26 px tall
+  expect(tagClearOfSubtitles(674, { w: 1920, h: 1080 })).toBe(true)
+  expect(tagClearOfSubtitles(675, { w: 1920, h: 1080 })).toBe(false)
+  // both scale with the screen height
+  expect(tagClearOfSubtitles(1348, { w: 3840, h: 2160 })).toBe(true)
+  expect(tagClearOfSubtitles(1349, { w: 3840, h: 2160 })).toBe(false)
 })

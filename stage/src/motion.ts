@@ -2,6 +2,7 @@
 // pulse rings, the § 35a shockwave, sparkles and the drop-in of a new call.
 // NVL draws the graph; this layer only reads its node positions and camera.
 
+import { safeArea } from './shots'
 import type { Effect, Rel } from './types'
 
 export interface Point { x: number; y: number }
@@ -58,6 +59,14 @@ export const TAG_MIN_RADIUS = 18
 /** Keys that exist on screen: pending (not yet revealed) nodes get no tag. */
 export function taggableKeys(keys: Iterable<string>, pending: ReadonlySet<string>): string[] {
   return [...keys].filter((k) => !pending.has(k))
+}
+
+/** Tag text height in CSS pixels: 26 px at 1080p, scaled with the screen. */
+export const tagSize = (h: number) => (26 * h) / 1080
+
+/** A tag whose text would reach into the subtitle band is not drawn. */
+export function tagClearOfSubtitles(tagTop: number, view: View): boolean {
+  return tagTop + tagSize(view.h) <= safeArea(view.w, view.h).bottom
 }
 
 /** Story nodes get a tag once they are big enough on screen; paragraphs only when lit as well. */
@@ -276,7 +285,7 @@ export class Overlay {
   private drawTags(ctx: CanvasRenderingContext2D, now: number) {
     const g = this.graph
     const shown = new Set<string>()
-    ctx.font = `600 ${(26 * this.view.h) / 1080}px sans-serif`
+    ctx.font = `600 ${tagSize(this.view.h)}px sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'top'
     ctx.lineJoin = 'round'
@@ -286,10 +295,11 @@ export class Overlay {
       if (!tagVisible(g.label(key), g.isLit(key), rad)) continue
       const p = this.screen(key)
       if (!p) continue
+      const y = p.y + rad + 8
+      if (!tagClearOfSubtitles(y, this.view)) continue
       shown.add(key)
       if (!this.tagSince.has(key)) this.tagSince.set(key, now)
       ctx.globalAlpha = clamp01((now - this.tagSince.get(key)!) / 300)
-      const y = p.y + rad + 8
       ctx.strokeStyle = '#0b0f1a'
       ctx.strokeText(g.caption(key), p.x, y)
       ctx.fillStyle = '#e6edf7'
