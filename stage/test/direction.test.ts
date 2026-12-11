@@ -1,22 +1,30 @@
 import { expect, test } from 'vitest'
-import { applyDirection, carriedStatus } from '../src/direction'
-import type { Effect } from '../src/types'
+import { carriedStatus, settledShot, shotsFor, validateDirection } from '../src/direction'
+import { ruleShots, type Shot } from '../src/shots'
 
-test('direction changes only the camera', () => {
-  const fx = [{ kind: 'camera', keys: ['a'], durationMs: 1400 }, { kind: 'pulse', key: 'b' }] as Effect[]
-  const out = applyDirection(fx, { seq: 7 } as any, { camera: [{ seq: 7, fit: ['c'], ms: 900 }] })
-  expect(out).toEqual([{ kind: 'camera', keys: ['c'], durationMs: 900 }, { kind: 'pulse', key: 'b' }])
+const q = { type: 'query', seq: 7, t: 10, endpoint: 'status', nodes: ['Mandant:M002'] } as any
+test('without direction an event gets the rule shots', () => expect(shotsFor(q, {})).toEqual(ruleShots(q)))
+test('a shot cue replaces that event\u2019s rule shots', () => {
+  const list = [{ shot: 'wide', at: 0, ms: 4000 }] as Shot[]
+  expect(shotsFor(q, { shots: [{ seq: 7, list }] })).toEqual(list)
 })
-
-test('direction can add a camera move but nothing else', () =>
-  expect(applyDirection([], { seq: 9 } as any, { camera: [{ seq: 9, fit: ['x'] }] })).toEqual([
-    { kind: 'camera', keys: ['x'], durationMs: 1400 },
-  ]))
-
-test('events without direction pass through untouched', () => {
-  const fx = [{ kind: 'pulse', key: 'b' }] as Effect[]
-  expect(applyDirection(fx, { seq: 3 } as any, { camera: [{ seq: 9, fit: ['x'] }] })).toBe(fx)
-})
+test('a cue for another event changes nothing', () =>
+  expect(shotsFor(q, { shots: [{ seq: 8, list: [] }] })).toEqual(ruleShots(q)))
+test('the old camera cue still works as one fit shot', () =>
+  expect(shotsFor(q, { camera: [{ seq: 7, fit: ['Fall:F1'], ms: 900 }] })).toEqual([{ shot: 'fit', keys: ['Fall:F1'], at: 0, ms: 900 }]))
+test('a shot naming an unknown node is refused', () =>
+  expect(validateDirection({ shots: [{ seq: 7, list: [{ shot: 'fit', keys: ['Beleg:B999'], at: 0, ms: 1 }] }] }, new Set(['Mandant:M002']), new Set([7])))
+    .toEqual(['shot at seq 7 names Beleg:B999, which this call never had']))
+test('an old camera cue naming an unknown node is refused too', () =>
+  expect(validateDirection({ camera: [{ seq: 7, fit: ['X:1'] }] }, new Set(), new Set([7]))).toHaveLength(1))
+test('a cue for a seq the call does not have is reported', () =>
+  expect(validateDirection({ shots: [{ seq: 99, list: [] }] }, new Set(), new Set([7]))).toEqual(['no event with seq 99']))
+test('a valid direction has no complaints', () =>
+  expect(validateDirection({ shots: [{ seq: 7, list: [{ shot: 'wide', at: 0, ms: 1 }] }] }, new Set(), new Set([7]))).toEqual([]))
+test('before any shot the settled shot is wide', () => expect(settledShot([q], 5, {}).shot).toBe('wide'))
+test('right after a query the settled shot is its last shot', () =>
+  expect(settledShot([q], 12, {})).toEqual({ ...ruleShots(q).at(-1)!, at: 0, ms: 0 }))
+test('after 9 quiet seconds the settled shot is wide', () => expect(settledShot([q], 10 + 4.3 + 9.1, {}).shot).toBe('wide'))
 
 test('status carries over from the earlier call', () =>
   expect(
