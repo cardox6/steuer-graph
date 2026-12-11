@@ -25,7 +25,9 @@ from livekit.plugins import openai
 from openai.types.realtime import AudioTranscription
 from openai.types.realtime.realtime_audio_input_turn_detection import SemanticVad
 
-from voice.feed import Reporter, attach, make_call_id, save_recording
+# Run as `python voice/agent.py`, Python puts voice/ on the path, not the repo root.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from voice.feed import Reporter, attach, make_call_id, save_recording  # noqa: E402
 
 load_dotenv()
 

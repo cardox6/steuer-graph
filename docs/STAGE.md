@@ -24,7 +24,7 @@ $env:REALTIME_PROVIDER = "azure"; uv run python voice/agent.py dev
 ```
 
 ```powershell
-npm --prefix stage install; npm --prefix stage run dev    # stage on http://localhost:5173
+cd stage; npm install; npm run dev    # stage on http://localhost:5173
 ```
 
 The agent, the API and the stage must all use the same API. If another process already holds :8000, start the API with `--port 8010`. Then set `$env:STEUER_GRAPH_API = "http://127.0.0.1:8010"` in the agent's terminal and `$env:STAGE_API = "http://127.0.0.1:8010"` in the stage's terminal. Start the agent and the API from the same repo root so they share `recordings/`. Otherwise set `RECORDINGS_DIR` to the same absolute path in both.
