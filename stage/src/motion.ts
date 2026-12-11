@@ -55,6 +55,11 @@ export interface GraphView {
 
 export const TAG_MIN_RADIUS = 18
 
+/** Keys that exist on screen: pending (not yet revealed) nodes get no tag. */
+export function taggableKeys(keys: Iterable<string>, pending: ReadonlySet<string>): string[] {
+  return [...keys].filter((k) => !pending.has(k))
+}
+
 /** Story nodes get a tag once they are big enough on screen; paragraphs only when lit as well. */
 export function tagVisible(label: string, lit: boolean, screenRadius: number): boolean {
   if (screenRadius < TAG_MIN_RADIUS) return false

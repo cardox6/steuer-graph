@@ -4,7 +4,7 @@ import { NVL } from '@neo4j-nvl/base'
 import type { Node, Relationship } from '@neo4j-nvl/base'
 import { ACTIVE_MS, glowLevel } from './glow'
 import { labelOf, relId } from './keys'
-import { COLORS, type GraphView, type Point } from './motion'
+import { COLORS, taggableKeys, type GraphView, type Point } from './motion'
 import type { Rel, Snapshot, StageNode } from './types'
 
 const BG = '#0b0f1a'
@@ -42,6 +42,8 @@ export function createGraph(
   let destroyed = false
   const labels = new Map<string, string>()
   const captions = new Map<string, string>()
+  // Added mid-call, not yet revealed: no name tag until the node appears.
+  const pending = new Set<string>()
 
   const colorOf = (key: string): string => {
     const label = labels.get(key) ?? labelOf(key)
@@ -106,7 +108,7 @@ export function createGraph(
       pan: () => nvl.getPan(),
       zoom: () => nvl.getScale(),
       colorOf,
-      keys: () => [...labels.keys()],
+      keys: () => taggableKeys(labels.keys(), pending),
       caption: (key) => captions.get(key) ?? '',
       label: (key) => labels.get(key) ?? labelOf(key),
       isLit: (key) => litAt.has(key),
@@ -134,6 +136,7 @@ export function createGraph(
       const anchor = rels.map((r) => (r[0] === node.key ? r[2] : r[0])).map((k) => cache.get(k)).find(Boolean)
       const at = anchor ? { x: anchor.x + 90, y: anchor.y - 40 } : { x: 0, y: 0 }
       labels.set(node.key, node.label)
+      pending.add(node.key)
       nvl.addAndUpdateElementsInGraph(
         [{ ...toNode(node), color: BG, x: at.x, y: at.y } as Node],
         rels.map(toRel).map((r) => ({ ...r, color: BG })),
@@ -141,6 +144,7 @@ export function createGraph(
       const reveal = setTimeout(() => {
         timers.delete(reveal)
         if (destroyed) return
+        pending.delete(node.key)
         litAt.set(node.key, revealAfterMs === 0 ? -Infinity : performance.now())
         if (revealAfterMs !== 0) settle(node.key)
         nvl.updateElementsInGraph([{ id: node.key, ...nodeStyle(node.key) }], rels.map((r) => ({ id: relId(r), color: mix(COLORS.Interaction, 0.8) })))

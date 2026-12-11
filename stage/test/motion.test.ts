@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { overshoot, tagVisible, toScreen } from '../src/motion'
+import { overshoot, tagVisible, taggableKeys, toScreen } from '../src/motion'
 
 test('overshoot ends at 1 and goes past it on the way', () => {
   expect(overshoot(1)).toBeCloseTo(1)
@@ -20,4 +20,10 @@ test('story nodes get a tag once they are big enough', () => {
 test('paragraphs get a tag only when lit', () => {
   expect(tagVisible('Paragraph', false, 40)).toBe(false)
   expect(tagVisible('Paragraph', true, 40)).toBe(true)
+})
+
+test('a pending key gets no tag; a revealed key does', () => {
+  const keys = ['a', 'b', 'c']
+  expect(taggableKeys(keys, new Set(['b']))).toEqual(['a', 'c'])
+  expect(taggableKeys(keys, new Set())).toEqual(['a', 'b', 'c'])
 })
