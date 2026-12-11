@@ -18,35 +18,42 @@ interface Move { from: Cam; to: Cam; start: number; ms: number }
 export class Cinema {
   private pending: { shot: Shot; start: number }[] = []
   private move: Move | null = null
-  private framed = false
-  /** When the last move ended or snap happened; null until the next update tells us the time. */
+  /** A shot waiting to land: the camera is set to it each frame until it lands (and, while paused, for as long as the pause lasts). */
+  private held: Shot | null = { shot: 'wide', at: 0, ms: 0 }
+  /** When the camera last came to rest; null until the next update tells us the time. */
   private quietSince: number | null = null
 
   constructor(private port: CameraPort) {}
 
-  /** Drops every pending and running move, then schedules these shots at now + their `at`. */
+  /** Drops every pending and running move and any held shot, then schedules these shots at now + their `at`. */
   play(shots: Shot[], now: number): void {
-    this.pending = shots.map((shot) => ({ shot, start: now + shot.at }))
+    this.held = null
     this.move = null
+    this.pending = shots.map((shot) => ({ shot, start: now + shot.at }))
   }
 
-  /** Sets the shot's camera at once and drops all moves. */
+  /** Holds the shot and sets its camera at once if its nodes have positions; otherwise the next updates retry. */
   snap(shot: Shot): void {
     this.pending = []
     this.move = null
+    this.held = shot
+    this.quietSince = null
     const cam = this.target(shot)
     if (cam) this.port.set(cam)
-    this.quietSince = null
   }
 
   /** Call once per frame. */
   update(now: number, playing: boolean): void {
-    // The layout settles over the first frames: keep re-framing the wide shot until playback starts.
-    if (!this.framed) {
-      this.snap({ shot: 'wide', at: 0, ms: 0 })
-      if (playing) this.framed = true
+    if (this.held) {
+      // While paused the layout may still be settling, so keep re-applying; once playing, apply until it lands, then release.
+      const cam = this.target(this.held)
+      if (cam) {
+        this.port.set(cam)
+        if (playing) this.held = null
+        this.quietSince = now
+      }
     }
-    if (this.quietSince === null) this.quietSince = now
+    if (!playing || this.quietSince === null) this.quietSince = now
 
     const due = this.pending.filter((p) => p.start <= now)
     if (due.length > 0) {
@@ -62,7 +69,7 @@ export class Cinema {
         this.move = null
         this.quietSince = m.start + m.ms
       }
-    } else if (playing && this.pending.length === 0 && now - this.quietSince >= QUIET_MS) {
+    } else if (playing && !this.held && this.pending.length === 0 && now - this.quietSince >= QUIET_MS) {
       this.begin({ shot: 'wide', at: 0, ms: DRIFT_MS }, now)
     }
   }

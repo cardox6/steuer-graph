@@ -9,15 +9,16 @@ const where: Record<string, Point> = { 'Mandant:M002': { x: 0, y: 0 }, 'Paragrap
 function setup() {
   let cam: Cam = { zoom: 1, x: 0, y: 0 }
   const sets: Cam[] = []
+  const state = { ready: true }
   const port: CameraPort = {
     get: () => cam,
     set: (c) => { cam = c; sets.push(c) },
-    points: (keys) => keys.filter((k) => k in where).map((k) => where[k]),
+    points: (keys) => (state.ready ? keys.filter((k) => k in where).map((k) => where[k]) : []),
     allKeys: () => Object.keys(where),
     view: () => view,
   }
   const wide = fitCamera(Object.values(where), safeArea(view.w, view.h), view, { pad: 20, crop: WIDE_CROP })!
-  return { cine: new Cinema(port), sets, port, wide }
+  return { cine: new Cinema(port), sets, port, wide, state }
 }
 const close = (keys: string[], at: number, ms: number): Shot => ({ shot: 'close', keys, at, ms })
 
@@ -103,4 +104,50 @@ test('a paused replay never drifts', () => {
   cine.update(10001, false)
   cine.update(15001, false)
   expect(sets.length).toBe(afterMove)
+})
+
+const closeCam = () => fitCamera([{ x: 0, y: 0 }], safeArea(view.w, view.h), view, { minSpan: 420 })!
+const near = (a: Cam, b: Cam) => { expect(a.zoom).toBeCloseTo(b.zoom); expect(a.x).toBeCloseTo(b.x); expect(a.y).toBeCloseTo(b.y) }
+
+test('a seek snap made before any node has a position lands as soon as positions exist', () => {
+  const { cine, sets, state } = setup()
+  state.ready = false
+  cine.update(0, false)
+  cine.snap(close(['Mandant:M002'], 0, 0))
+  expect(sets.length).toBe(0)
+  state.ready = true
+  cine.update(16, true)
+  near(sets[sets.length - 1], closeCam())
+})
+
+test('a snap while paused survives the first playing frame', () => {
+  const { cine, sets } = setup()
+  cine.update(0, false)
+  cine.snap(close(['Mandant:M002'], 0, 0))
+  cine.update(100, true)
+  near(sets[sets.length - 1], closeCam())
+})
+
+test('a shot played in the same frame as the first playing update still runs to its target', () => {
+  const { cine, sets } = setup()
+  cine.update(0, false)
+  cine.play([close(['Mandant:M002'], 0, 1000)], 500)
+  cine.update(500, true)
+  cine.update(1500, true)
+  near(sets[sets.length - 1], closeCam())
+})
+
+test('a long pause does not count as quiet time', () => {
+  const { cine, sets } = setup()
+  cine.update(0, true)
+  cine.play([close(['Mandant:M002'], 0, 1000)], 0)
+  cine.update(1000, true)
+  for (let t = 2000; t <= 20000; t += 2000) cine.update(t, false)
+  const n = sets.length
+  cine.update(20001, true)
+  cine.update(28999, true)
+  expect(sets.length).toBe(n)
+  cine.update(29000, true) // the drift move starts here and sets its first frame on the next update
+  cine.update(29016, true)
+  expect(sets.length).toBeGreaterThan(n)
 })
