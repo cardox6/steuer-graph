@@ -8,9 +8,15 @@ Lena may read. FastAPI filters every answer through them, so a private field
 from typing import Annotated
 
 from fastapi import Path
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
-from app.feed import CALL_ID
+from app.feed import valid_call_id
+
+
+def _call_id(value: str) -> str:
+    if not valid_call_id(value):
+        raise ValueError("bad call id: letters, digits, _ and - only, at most 80, no Windows device name")
+    return value
 
 # ---------------------------------------------------------------- inputs
 
@@ -22,7 +28,7 @@ ParagraphNr = Annotated[
     str,
     Path(max_length=12, description='EStG paragraph, e.g. "9", "35a" or "§ 35a".'),
 ]
-CallId = Annotated[str, Path(pattern=CALL_ID.pattern, description="A call id as the agent made it.")]
+CallId = Annotated[str, Path(description="A call id as the agent made it."), AfterValidator(_call_id)]
 
 
 class InteractionIn(BaseModel):
@@ -35,7 +41,7 @@ class EventIn(BaseModel):
     """One event from the agent. Event-specific fields pass through to the feed."""
 
     model_config = ConfigDict(extra="allow")
-    call: Annotated[str, StringConstraints(pattern=CALL_ID.pattern)]
+    call: Annotated[str, AfterValidator(_call_id)]
     type: Annotated[str, StringConstraints(pattern=r"^[a-z_]{1,40}$")]
     ts: float
     src: Annotated[str, StringConstraints(pattern=r"^[a-z_]{1,20}$")] = "agent"

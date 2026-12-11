@@ -48,3 +48,17 @@ test('a write counts as the API hop', () => {
     { label: 'Aura (server)', ms: 31 },
   ])
 })
+
+test('with two tools in parallel, each turn shows its own query', () => {
+  const parallel = [
+    evs[0],
+    { seq: 1, type: 'tool_started', tool: 'status_abfragen', ts: 1.0 },
+    { seq: 2, type: 'tool_started', tool: 'paragraph_erklaeren', ts: 1.01 },
+    { seq: 3, type: 'query', endpoint: 'why', ms: 90, server_ms: 8, ts: 1.1 },
+    { seq: 4, type: 'query', endpoint: 'status', ms: 140, server_ms: 22, ts: 1.2 },
+    { seq: 5, type: 'tool_done', tool: 'paragraph_erklaeren', ms: 300, outcome: 'ok', ts: 1.3 },
+    { seq: 6, type: 'tool_done', tool: 'status_abfragen', ms: 420, outcome: 'ok', ts: 1.4 },
+  ] as any
+  expect(hopsForTurn(parallel, 5).slice(2).map((h) => h.ms)).toEqual([90, 8])
+  expect(hopsForTurn(parallel, 6).slice(2).map((h) => h.ms)).toEqual([140, 22])
+})

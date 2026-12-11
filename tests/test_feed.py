@@ -52,3 +52,37 @@ def test_calls_list_a_call_without_audio_or_end(tmp_path):
     f = Feed(tmp_path)
     f.start_call("c1", ts=0, snapshot=SNAP)
     assert f.calls()[0] == {"call": "c1", "started_ts": 0, "events": 1, "has_audio": False, "has_subtitles": False}
+
+
+@pytest.mark.parametrize("device", ["NUL", "nul", "CON", "Aux", "PRN", "COM1", "lpt9", "COM0"])
+def test_windows_device_names_are_no_call_ids(tmp_path, device):
+    """On Windows, a folder named NUL or COM1 is a device, not a folder: refuse it like any bad id."""
+    from app.feed import valid_call_id
+
+    assert not valid_call_id(device)
+    with pytest.raises(ValueError):
+        Feed(tmp_path).start_call(device, ts=0, snapshot=SNAP)
+
+
+def test_names_that_only_start_like_a_device_are_fine():
+    from app.feed import valid_call_id
+
+    assert all(valid_call_id(c) for c in ["NULL", "console", "COM10", "auxiliary", "c1"])
+
+
+def test_a_repeated_call_started_keeps_the_first_start(tmp_path):
+    f = Feed(tmp_path)
+    f.start_call("c1", ts=1000.0, snapshot=SNAP)
+    f.add({"call": "c1", "type": "user_said", "ts": 1002.0, "src": "agent", "text": "Hallo"})
+    assert f.start_call("c1", ts=1005.0, snapshot={"nodes": ["changed"], "rels": []}) is None
+    e = f.add({"call": "c1", "type": "x", "ts": 1006.0, "src": "agent"})
+    assert (e["seq"], e["t"]) == (2, 6.0)
+    assert [x["type"] for x in f.events("c1")] == ["call_started", "user_said", "x"]
+    assert json.loads((tmp_path / "c1" / "graph.json").read_text(encoding="utf-8")) == SNAP
+
+
+def test_a_repeated_call_started_after_a_restart_keeps_the_first_start(tmp_path):
+    Feed(tmp_path).start_call("c1", ts=1000.0, snapshot=SNAP)
+    f = Feed(tmp_path)
+    assert f.start_call("c1", ts=1005.0) is None
+    assert f.add({"call": "c1", "type": "x", "ts": 1001.0, "src": "agent"})["t"] == 1.0

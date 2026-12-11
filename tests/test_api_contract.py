@@ -191,3 +191,19 @@ def test_a_traced_query_logs_both_round_trips_to_the_call(tmp_path):
     query = [e for e in c.app.state.feed.events("c1") if e["type"] == "query"][0]
     assert query["ms"] == 10 and query["params"] == {"mandant": "Jonas Bruckner"}
     assert "Beleg:B004" in query["nodes"]
+
+
+@pytest.mark.parametrize("device", ["NUL", "com1"])
+def test_a_windows_device_name_is_422_not_a_crash(tmp_path, device):
+    c = make_client(FakeGraph(), tmp_path, stage=True)
+    assert c.get(f"/calls/{device}/events").status_code == 422
+    assert c.post("/events", json={"call": device, "type": "call_started", "ts": 1.0}).status_code == 422
+
+
+def test_a_repeated_call_started_keeps_the_first_snapshot(tmp_path):
+    g = FakeGraph({queries.SNAPSHOT: [{"nodes": [], "rels": []}]})
+    c = make_client(g, tmp_path, stage=True)
+    for ts in (1.0, 2.0):
+        assert c.post("/events", json={"call": "c1", "type": "call_started", "ts": ts}).status_code == 202
+    assert [q for _, q, _ in g.calls].count(queries.SNAPSHOT) == 1
+    assert [e["type"] for e in c.get("/calls/c1/events").json()] == ["call_started"]

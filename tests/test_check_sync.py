@@ -1,8 +1,9 @@
 """Onset detection for the audio/event sync check."""
 
 import numpy as np
+import pytest
 
-from scripts.check_sync import offsets, onsets
+from scripts.check_sync import main, offsets, onsets
 
 
 def test_onsets_find_tones_after_silence():
@@ -62,3 +63,10 @@ def test_check_sync_reads_the_agent_channel_of_a_real_recording(tmp_path, capsys
     (d / "events.jsonl").write_text(json.dumps({"type": "agent_state", "t": 1.5, "state": "speaking"}) + "\n", encoding="utf-8")
     assert main(["c1"], root=tmp_path) == 0
     assert "1 of 1 speaking states matched" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", ["../c1", "a/b", "NUL"])
+def test_check_sync_refuses_a_bad_call_id(tmp_path, capsys, bad):
+    (tmp_path / "x").mkdir()
+    assert main([bad], root=tmp_path / "x") == 1
+    assert "bad call id" in capsys.readouterr().out

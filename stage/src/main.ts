@@ -3,6 +3,7 @@ import { applyDirection, carriedStatus, type Direction } from './direction'
 import { HopStrip, hopTracker } from './hops'
 import type { Point } from './motion'
 import { ReplayClock, dueEvents, notices } from './replay'
+import { holdUntilLoaded } from './live'
 import { liveSource } from './sources'
 import { Stage } from './stage'
 import { Subtitles } from './subtitles'
@@ -45,21 +46,20 @@ async function live(stage: Stage) {
   stage.load(await getJson<Snapshot>('/graph'))
   $('hud').textContent = 'live · connecting'
   const hops = hopTracker(new HopStrip($('hops')))
+  const handle = (ev: StageEvent) => {
+    if (ev.type === 'call_started') hops.reset()
+    stage.handle(ev)
+    hops.push(ev)
+    if ((ev.type === 'user_said' || ev.type === 'agent_said') && ev.text) {
+      const line = document.createElement('div')
+      line.textContent = `${ev.type === 'user_said' ? 'Anrufer' : 'Lena'}: ${ev.text}`
+      $('raw').append(line)
+      while ($('raw').childElementCount > 4) $('raw').firstElementChild!.remove()
+    }
+  }
+  // A new call reloads the graph; its events wait for that graph, so the reload never wipes them.
   liveSource(
-    (ev: StageEvent) => {
-      if (ev.type === 'call_started') {
-        hops.reset()
-        getJson<Snapshot>('/graph').then((g) => stage.load(g))
-      }
-      stage.handle(ev)
-      hops.push(ev)
-      if ((ev.type === 'user_said' || ev.type === 'agent_said') && ev.text) {
-        const line = document.createElement('div')
-        line.textContent = `${ev.type === 'user_said' ? 'Anrufer' : 'Lena'}: ${ev.text}`
-        $('raw').append(line)
-        while ($('raw').childElementCount > 4) $('raw').firstElementChild!.remove()
-      }
-    },
+    holdUntilLoaded(() => getJson<Snapshot>('/graph'), (g) => stage.load(g), handle),
     (ok) => ($('hud').textContent = ok ? 'live' : 'live · reconnecting'),
   )
 }

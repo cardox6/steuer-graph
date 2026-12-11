@@ -52,8 +52,8 @@ async def post_event(event: EventIn, feed: Feed = Depends(get_feed), graph: Grap
     data = event.model_dump()
     if event.type == "call_started":
         # Register first: the agent keeps sending while the snapshot query runs.
-        feed.start_call(event.call, event.ts, provider=str(data.get("provider", "")))
-        feed.save_graph(event.call, await snapshot(graph))
+        if feed.start_call(event.call, event.ts, provider=str(data.get("provider", ""))) is not None:
+            feed.save_graph(event.call, await snapshot(graph))
         return {"ok": True}
     if feed.add(data) is None:
         raise HTTPException(404, f"unknown call: {event.call}")
