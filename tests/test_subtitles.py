@@ -90,9 +90,9 @@ def test_jonas_gets_script_english_and_lena_gets_translated(tmp_path, capsys):
     d.mkdir()
     events = [
         ev("user_state", 0.4, state="speaking"), ev("user_state", 2.0, state="listening"),
-        ev("user_said", 2.1, text="Hallo hier ist Jonas Brückner"),
+        ev("user_said", 2.1, text="Hallo hier ist Jonas Weber"),
         ev("agent_state", 2.5, state="speaking"), ev("agent_state", 4.0, state="listening"),
-        ev("agent_said", 4.1, text="Guten Tag, Herr Brückner."),
+        ev("agent_said", 4.1, text="Guten Tag, Herr Weber."),
         ev("user_state", 5.0, state="speaking"), ev("user_said", 5.8, text="Ähm ja"),
     ]
     (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
@@ -100,15 +100,15 @@ def test_jonas_gets_script_english_and_lena_gets_translated(tmp_path, capsys):
 
     def fake(texts, key, region):
         asked.extend(texts)
-        return ["Good day, Mr Brückner."]
+        return ["Good day, Mr Weber."]
 
     assert main(["c1", "--part", "call1"], root=tmp_path, translate=fake) == 0
     out = json.loads((d / "subtitles.json").read_text(encoding="utf-8"))
     assert out == [
-        {"who": "jonas", "start": 0.4, "end": 2.0, "de": "Hallo, hier ist Jonas Brückner.", "en": "Hi, this is Jonas Brückner."},
-        {"who": "lena", "start": 2.5, "end": 4.0, "de": "Guten Tag, Herr Brückner.", "en": "Good day, Mr Brückner."},
+        {"who": "jonas", "start": 0.4, "end": 2.0, "de": "Hallo, hier ist Jonas Weber.", "en": "Hi, this is Jonas Weber."},
+        {"who": "lena", "start": 2.5, "end": 4.0, "de": "Guten Tag, Herr Weber.", "en": "Good day, Mr Weber."},
     ]
-    assert asked == ["Guten Tag, Herr Brückner."]
+    assert asked == ["Guten Tag, Herr Weber."]
     assert 'unscripted: "Ähm ja" at 5.8s' in capsys.readouterr().out
 
 
@@ -135,7 +135,7 @@ def test_a_split_line_still_matches_its_script_line():
 
 
 def test_a_line_with_no_speaking_state_gets_an_estimated_time_before_its_transcript():
-    [line] = build_lines([ev("agent_said", 10.0, text="Guten Tag, Herr Brückner, wie kann ich helfen?")])
+    [line] = build_lines([ev("agent_said", 10.0, text="Guten Tag, Herr Weber, wie kann ich helfen?")])
     assert line["end"] == 10.0 and 1.0 <= 10.0 - line["start"] <= 6.0
     assert line["estimated"] is True
 

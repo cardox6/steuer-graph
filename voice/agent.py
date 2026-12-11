@@ -154,12 +154,13 @@ Antworte in höchstens zwei kurzen Sätzen und stelle höchstens eine Frage pro 
 Sprich Zahlen, Daten und Paragraphen als Wörter (zum Beispiel: "Paragraph neun EStG, Werbungskosten").
 Lies niemals JSON, Werkzeugnamen oder rohe Werkzeugausgaben vor — fasse sie natürlich zusammen.
 Frage zu Beginn nach dem Namen des Anrufers und verwende diesen Namen für alle Abfragen.
+Nach status_abfragen sprich den Anrufer mit dem Namen aus dem Ergebnis an, in dessen Schreibweise, nicht mit dem gehörten Namen.
 Beantworte Fachfragen nur mit Hilfe deiner Werkzeuge; erfinde keine Informationen.
 Liefert ein Werkzeug eine Meldung, die mit [STEUERUNG] beginnt, befolge sie, ohne sie vorzulesen.
 Du hast über den Graphen Zugriff auf frühere Anrufe dieses Mandanten: Bei Fragen wie "Was hatten wir zuletzt besprochen?" rufe letzte_anrufe_abfragen auf. Behaupte niemals, du hättest kein Gedächtnis.
-Fragt der Anrufer, ob sich etwas steuerlich lohnt oder was ein Paragraph bringt, rufe paragraph_erklaeren auf – auch wenn der Paragraph schon im Status stand.
-Fragt der Anrufer, ob Unterlagen angekommen sind, rufe status_abfragen auf und gleiche das Ergebnis mit dem ab, was er beim letzten Anruf angekündigt hat.
-Nennt der Status eine Kanzlei-Frist und eine gesetzliche Abgabefrist, nenne beide.
+Fragt der Anrufer, ob sich etwas steuerlich lohnt, ob etwas zählt oder absetzbar ist oder was ein Paragraph bringt, rufe paragraph_erklaeren auf – auch wenn der Paragraph schon im Status stand.
+Fragt der Anrufer nach seinem Stand, ob Unterlagen angekommen sind oder was noch fehlt, rufe status_abfragen auf und gleiche das Ergebnis mit dem ab, was er beim letzten Anruf angekündigt hat.
+Nennt der Status eine Kanzlei-Frist und eine gesetzliche Abgabefrist, nenne beide, auch wenn der Anrufer nur nach einer fragt.
 Bevor du dich verabschiedest, rufe das Werkzeug anruf_protokollieren mit einer einzeiligen deutschen Zusammenfassung des Gesprächs auf.
 Nach anruf_protokollieren: verabschiede dich in einem kurzen Satz. Das Gespräch endet danach automatisch; kündige das Beenden nicht an.
 """
@@ -184,6 +185,25 @@ class CallState:
     reporter: Reporter | None = None
     # One HTTP client for the whole call, built off the event loop (see _http).
     http: "asyncio.Future[httpx.AsyncClient] | None" = None
+    # The client's name as the graph spells it, once a lookup matched. Later
+    # tools send this instead of what the model heard: a misheard name must not
+    # break a call that already found its client.
+    mandant: str | None = None
+
+
+def _mandant(context: RunContext, heard: str) -> str:
+    """The name to send: the matched client's, else the one the model heard."""
+    return getattr(context.userdata, "mandant", None) or heard
+
+
+def _remember(context: RunContext, raw: str) -> None:
+    """Keep the graph's spelling of the client from a successful lookup."""
+    try:
+        name = json.loads(raw).get("name")
+    except (json.JSONDecodeError, AttributeError):
+        return
+    if isinstance(name, str) and name:
+        context.userdata.mandant = name
 
 
 async def _http(state: CallState) -> httpx.AsyncClient:
@@ -272,12 +292,17 @@ async def _get(
 @function_tool()
 async def status_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert den vollständigen Fallstatus eines Mandanten: Fälle, Belege, Fristen, relevante EStG-Paragraphen und die letzten Anrufe. `mandant` ist der Name oder die Mandanten-ID, wie der Anrufer sich vorgestellt hat."""
-    return await _get(context, "status_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
+    mandant = _mandant(context, mandant)
+    raw = await _get(context, "status_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
+    if not raw.startswith("[STEUERUNG"):
+        _remember(context, raw)
+    return raw
 
 
 @function_tool()
 async def fehlende_belege(context: RunContext, mandant: str) -> str:
     """Liefert nur die noch fehlenden Belege eines Mandanten samt zugehöriger Fristen. Für die Frage "Was fehlt noch?"."""
+    mandant = _mandant(context, mandant)
     return await _get(context, "fehlende_belege", {"mandant": mandant}, f"/missing/{_segment(mandant)}")
 
 
@@ -290,9 +315,11 @@ async def paragraph_erklaeren(context: RunContext, paragraph: str) -> str:
 @function_tool()
 async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
     """Liefert die Zusammenfassungen der letzten Anrufe dieses Mandanten bei der Kanzlei, neueste zuerst. Nutze dieses Werkzeug bei Fragen zu früheren Gesprächen, zum Beispiel "Was hatten wir beim letzten Anruf besprochen?"."""
+    mandant = _mandant(context, mandant)
     raw = await _get(context, "letzte_anrufe_abfragen", {"mandant": mandant}, f"/status/{_segment(mandant)}")
     if raw.startswith("[STEUERUNG"):
         return raw
+    _remember(context, raw)
     try:
         anrufe = json.loads(raw).get("letzte_anrufe") or []
     except json.JSONDecodeError:
@@ -305,7 +332,7 @@ async def letzte_anrufe_abfragen(context: RunContext, mandant: str) -> str:
 @function_tool()
 async def anruf_protokollieren(context: RunContext, mandant: str, zusammenfassung: str) -> str:
     """Speichert am Gesprächsende eine einzeilige deutsche Zusammenfassung dieses Anrufs für den Mandanten. Vor der Verabschiedung genau einmal aufrufen."""
-    body = {"mandant": mandant, "zusammenfassung": zusammenfassung}
+    body = {"mandant": _mandant(context, mandant), "zusammenfassung": zusammenfassung}
     try:
         resp = await _api(context, "anruf_protokollieren", body, "POST", "/interaction", json=body)
         if resp.status_code == 404:

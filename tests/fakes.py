@@ -31,10 +31,11 @@ class FakeJob:
         self.reasons.append(reason)
 
 
-def fake_client(status=200, delay=0.0, seen=None, body=b"{}"):
+def fake_client(status=200, delay=0.0, seen=None, body=b"{}", sent=None):
     """An httpx.AsyncClient stand-in that answers `status` after `delay` seconds.
 
-    Every request's headers go into `seen` (a list) when one is given.
+    Every request's headers go into `seen` (a list) when one is given, and
+    (method, url, json body) into `sent`.
     """
 
     class FakeClient:
@@ -53,6 +54,8 @@ def fake_client(status=200, delay=0.0, seen=None, body=b"{}"):
         async def _answer(self, method, url, kw):
             if seen is not None:
                 seen.append(kw.get("headers"))
+            if sent is not None:
+                sent.append((method, str(url), kw.get("json")))
             if delay:
                 await asyncio.sleep(delay)
             return httpx.Response(status, content=body, request=httpx.Request(method, url))

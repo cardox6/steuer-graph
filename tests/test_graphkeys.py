@@ -3,7 +3,7 @@
 from app.graphkeys import missing_graph, status_graph, why_graph
 
 ROW = {
-    "mandant_id": "M002", "name": "Jonas Brückner", "typ": "Privatperson",
+    "mandant_id": "M002", "name": "Jonas Weber", "typ": "Privatperson",
     "faelle": [{
         "fall": "F002", "art": "ESt-Erklärung 2025", "status": "wartet auf Belege",
         "belege": [{"_id": "B004", "art": "Handwerkerrechnung", "status": "fehlt"}],
@@ -27,7 +27,7 @@ def test_status_graph_walks_from_client_to_receipts():
 
 def test_why_graph_has_citations_and_governed_cases():
     g = why_graph([{"paragraph": "35a", "verweist_auf": ["35"], "verwiesen_von": ["10"],
-                    "betroffene_faelle": [{"fall": "F002", "art": "x", "mandant": "Jonas Brückner", "_mandant_id": "M002"}]}])
+                    "betroffene_faelle": [{"fall": "F002", "art": "x", "mandant": "Jonas Weber", "_mandant_id": "M002"}]}])
     assert ["Paragraph:35a", "VERWEIST_AUF", "Paragraph:35"] in g["rels"]
     assert ["Paragraph:10", "VERWEIST_AUF", "Paragraph:35a"] in g["rels"]
     assert ["Fall:F002", "GOVERNED_BY", "Paragraph:35a"] in g["rels"]
@@ -35,7 +35,7 @@ def test_why_graph_has_citations_and_governed_cases():
 
 
 def test_missing_graph_marks_missing_receipts():
-    g = missing_graph([{"name": "Jonas Brückner", "fall": "F002", "fall_art": "x",
+    g = missing_graph([{"name": "Jonas Weber", "fall": "F002", "fall_art": "x",
                         "fehlende_belege": ["Nachweis Fahrtkosten"], "fristen": [],
                         "_mandant_id": "M002", "_beleg_ids": ["B005"], "_frist_ids": ["FR01"]}])
     assert ["Fall:F002", "HAT_BELEG", "Beleg:B005"] in g["rels"]

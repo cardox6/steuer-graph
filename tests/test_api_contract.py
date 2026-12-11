@@ -56,7 +56,7 @@ def test_an_exact_name_wins_over_partial_matches():
 
 
 def test_one_partial_match_is_enough():
-    assert pick([JONAS], "Bruckner") == "M002"
+    assert pick([JONAS], "Weber") == "M002"
 
 
 def test_no_match_is_404():
@@ -80,7 +80,7 @@ def test_several_matches_are_409(rows):
 
 def test_status_answers_for_the_resolved_client_without_private_fields():
     g = FakeGraph({**candidates(JONAS), queries.STATUS: [ROW]})
-    r = make_client(g).get("/status/Jonas Bruckner")
+    r = make_client(g).get("/status/Jonas Weber")
     assert r.status_code == 200, r.text
     assert ("read", queries.STATUS, {"mandant_id": "M002"}) in g.calls
     assert not private_keys(r.json())
@@ -99,8 +99,8 @@ def test_missing_for_an_unknown_client_is_404_not_an_empty_list():
 
 
 def test_missing_for_a_client_with_nothing_open_is_an_empty_list():
-    r = make_client(FakeGraph(candidates(JONAS))).get("/missing/Jonas Bruckner")
-    assert r.status_code == 200 and r.json() == {"mandant": "Jonas Bruckner", "offene_punkte": []}
+    r = make_client(FakeGraph(candidates(JONAS))).get("/missing/Jonas Weber")
+    assert r.status_code == 200 and r.json() == {"mandant": "Jonas Weber", "offene_punkte": []}
 
 
 @pytest.mark.parametrize("mandant", ["", " ", "a", "  b  "])
@@ -121,7 +121,7 @@ def test_a_summary_for_an_ambiguous_name_writes_nothing():
 def test_a_summary_is_written_once_for_the_resolved_client():
     saved = {"mandant_id": "M002", "interaction_id": "abc", "datum": "2026-12-10T10:00:00Z"}
     g = FakeGraph({**candidates(JONAS), queries.LOG_INTERACTION: [saved]})
-    r = make_client(g).post("/interaction", json={"mandant": "Jonas Bruckner", "zusammenfassung": "Testanruf."})
+    r = make_client(g).post("/interaction", json={"mandant": "Jonas Weber", "zusammenfassung": "Testanruf."})
     assert r.status_code == 201 and r.json() == saved
     assert g.writes() == [("write", queries.LOG_INTERACTION, {"mandant_id": "M002", "zusammenfassung": "Testanruf."})]
 
@@ -187,9 +187,9 @@ def test_a_traced_query_logs_both_round_trips_to_the_call(tmp_path):
     g = FakeGraph({**candidates(JONAS), queries.STATUS: [ROW]})
     c = make_client(g, tmp_path, stage=True)
     c.app.state.feed.start_call("c1", time.time())
-    c.get("/status/Jonas Bruckner", headers={"X-Call-Id": "c1"})
+    c.get("/status/Jonas Weber", headers={"X-Call-Id": "c1"})
     query = [e for e in c.app.state.feed.events("c1") if e["type"] == "query"][0]
-    assert query["ms"] == 10 and query["params"] == {"mandant": "Jonas Bruckner"}
+    assert query["ms"] == 10 and query["params"] == {"mandant": "Jonas Weber"}
     assert "Beleg:B004" in query["nodes"]
 
 

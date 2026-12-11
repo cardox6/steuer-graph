@@ -3,6 +3,7 @@ caller to spell it, an unclear one asks for the full name, and anything else
 makes her apologize and offer a callback."""
 
 import asyncio
+import json
 
 import pytest
 
@@ -60,3 +61,27 @@ def test_a_saved_summary_still_ends_the_call(monkeypatch):
     ctx = FakeContext()
     asyncio.run(agent.anruf_protokollieren(ctx, mandant="Jonas Brückner", zusammenfassung="Status erfragt."))
     assert len(ctx.speech_handle.callbacks) == 1
+
+
+STATUS_BODY = json.dumps({"mandant_id": "M002", "name": "Jonas Brückner", "faelle": []}).encode()
+
+
+def test_once_found_later_tools_use_the_graphs_name_not_a_misheard_one(monkeypatch):
+    """Take 3 of call 1: the lookup found "Brückner", then the log call sent "Buchner" again and failed."""
+    sent = []
+    monkeypatch.setattr(agent.httpx, "AsyncClient", fake_client(status=200, body=STATUS_BODY, sent=sent))
+    ctx = FakeContext()
+    asyncio.run(agent.status_abfragen(ctx, mandant="Brückner"))
+    asyncio.run(agent.anruf_protokollieren(ctx, mandant="Buchner", zusammenfassung="Status erfragt."))
+    asyncio.run(agent.fehlende_belege(ctx, mandant="Buchner"))
+    assert sent[1][2]["mandant"] == "Jonas Brückner"
+    assert sent[2][1].endswith("/missing/Jonas%20Br%C3%BCckner")
+
+
+def test_before_any_match_the_heard_name_is_sent(monkeypatch):
+    sent = []
+    monkeypatch.setattr(agent.httpx, "AsyncClient", fake_client(status=404, sent=sent))
+    ctx = FakeContext()
+    asyncio.run(agent.status_abfragen(ctx, mandant="Buchner"))
+    asyncio.run(agent.status_abfragen(ctx, mandant="Brückner"))
+    assert [url.rsplit("/", 1)[1] for _, url, _ in sent] == ["Buchner", "Br%C3%BCckner"]

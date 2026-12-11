@@ -8,8 +8,8 @@ one of these fixed queries, and user input only ever flows in as parameters.
 def _fold(expr: str) -> str:
     """Cypher that folds a name the way speech recognition mangles it.
 
-    Lowercase, ä/ö/ü -> a/o/u, ß -> ss, then ae/oe/ue -> a/o/u, so "Brückner",
-    "Bruckner" and "Brueckner" all become "bruckner". Applied to both the stored
+    Lowercase, ä/ö/ü -> a/o/u, ß -> ss, then ae/oe/ue -> a/o/u, so "Köhler",
+    "Kohler" and "Koehler" all become "kohler". Applied to both the stored
     name and the parameter, so the comparison stays symmetric.
     """
     for a, b in [("ä", "a"), ("ö", "o"), ("ü", "u"), ("ß", "ss"), ("ae", "a"), ("oe", "o"), ("ue", "u")]:

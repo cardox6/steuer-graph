@@ -39,7 +39,7 @@ def _has_private(o):
 
 def test_traced_status_logs_nodes_and_hides_ids_from_lena(client):
     _start(client)
-    body = client.get("/status/Jonas Bruckner", headers={"X-Call-Id": "t1"}).json()
+    body = client.get("/status/Jonas Weber", headers={"X-Call-Id": "t1"}).json()
     assert not _has_private(body)
     q = [e for e in client.get("/calls/t1/events").json() if e["type"] == "query"][0]
     assert q["endpoint"] == "status" and "Beleg:B004" in q["nodes"] and q["ms"] > 0 and q["server_ms"] >= 0
