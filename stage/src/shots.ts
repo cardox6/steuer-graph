@@ -47,7 +47,7 @@ export function lerpCamera(a: Cam, b: Cam, t: number): Cam {
 /** Where a lookup starts: its paragraph for a law question, else the client. */
 export function originOf(ev: StageEvent): string | undefined {
   const nodes = ev.nodes ?? []
-  if (ev.params?.paragraph) {
+  if (ev.endpoint === 'why' && ev.params?.paragraph) {
     const p = nodes.find((k) => k.startsWith('Paragraph:'))
     if (p) return p
   }

@@ -28,6 +28,8 @@ test('zoom interpolates geometrically', () => {
 })
 test('a law lookup starts at its paragraph', () =>
   expect(originOf({ type: 'query', endpoint: 'why', params: { paragraph: '9' }, nodes: ['Mandant:M002', 'Paragraph:9'] } as any)).toBe('Paragraph:9'))
+test('a non-why lookup with a paragraph param still starts at the client', () =>
+  expect(originOf({ type: 'query', endpoint: 'status', params: { paragraph: '9' }, nodes: ['Paragraph:9', 'Mandant:M002'] } as any)).toBe('Mandant:M002'))
 test('other lookups start at the client', () =>
   expect(originOf({ type: 'query', endpoint: 'status', nodes: ['Fall:F1', 'Mandant:M002'] } as any)).toBe('Mandant:M002'))
 test('a query pushes in, then pulls out to everything it found', () =>
