@@ -1,0 +1,17 @@
+{
+  "shots": [
+    {
+      "seq": 47,
+      "list": [
+        { "shot": "close", "keys": ["Paragraph:9"], "at": 0, "ms": 1300 },
+        { "shot": "wide", "at": 1800, "ms": 4000 }
+      ]
+    },
+    {
+      "seq": 72,
+      "list": [
+        { "shot": "wide", "at": 2500, "ms": 9000 }
+      ]
+    }
+  ]
+}

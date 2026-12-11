@@ -2,6 +2,7 @@
 // pulse rings, the § 35a shockwave, sparkles and the drop-in of a new call.
 // NVL draws the graph; this layer only reads its node positions and camera.
 
+import { safeArea } from './shots'
 import type { Effect, Rel } from './types'
 
 export interface Point { x: number; y: number }
@@ -43,6 +44,60 @@ export interface GraphView {
   pan(): Point
   zoom(): number
   colorOf(key: string): string
+  /** Every node key on stage. */
+  keys(): string[]
+  /** Full caption: the name drawn in the tag. */
+  caption(key: string): string
+  /** Node label (Mandant, Paragraph, ...). */
+  label(key: string): string
+  /** Lit at any time this replay, remembered nodes included. */
+  isLit(key: string): boolean
+}
+
+export const TAG_MIN_RADIUS = 18
+
+/** Keys that exist on screen: pending (not yet revealed) nodes get no tag. */
+export function taggableKeys(keys: Iterable<string>, pending: ReadonlySet<string>): string[] {
+  return [...keys].filter((k) => !pending.has(k))
+}
+
+/** Tag text height in CSS pixels: 26 px at 1080p, scaled with the screen. */
+export const tagSize = (h: number) => (26 * h) / 1080
+
+/** A tag is drawn only between the latency bar and the subtitle band. */
+export function tagInSafeArea(tagTop: number, view: View): boolean {
+  const area = safeArea(view.w, view.h)
+  return tagTop >= area.top && tagTop + tagSize(view.h) <= area.bottom
+}
+
+/** A tag's screen box: x is its centre, y its top. Rank compares entry by entry, higher first. */
+export interface TagBox { key: string; x: number; y: number; w: number; h: number; rank: number[] }
+
+const TAG_GAP = 4
+
+function outranks(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (b[i] ?? 0) - (a[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
+}
+
+/** Places tags from the highest rank down; a tag that would touch one already placed is skipped. */
+export function placeTags(boxes: TagBox[]): string[] {
+  const placed: TagBox[] = []
+  for (const b of [...boxes].sort((p, q) => outranks(p.rank, q.rank))) {
+    const hits = placed.some((o) =>
+      Math.abs(b.x - o.x) < (b.w + o.w) / 2 + TAG_GAP && b.y < o.y + o.h + TAG_GAP && o.y < b.y + b.h + TAG_GAP)
+    if (!hits) placed.push(b)
+  }
+  return placed.map((b) => b.key)
+}
+
+/** Story nodes get a tag once they are big enough on screen; paragraphs only when lit as well. */
+export function tagVisible(label: string, lit: boolean, screenRadius: number): boolean {
+  if (screenRadius < TAG_MIN_RADIUS) return false
+  return label === 'Paragraph' ? lit : true
 }
 
 interface Anim {
@@ -59,6 +114,7 @@ export class Overlay {
   private particles: Particle[] = []
   private breathing = new Set<string>()
   private view: View = { w: 0, h: 0 }
+  private tagSince = new Map<string, number>()
 
   constructor(private canvas: HTMLCanvasElement, private graph: GraphView, private onLand?: (key: string) => void) {
     this.ctx = canvas.getContext('2d')!
@@ -80,6 +136,7 @@ export class Overlay {
     this.breathing.clear()
     this.anims = []
     this.particles = []
+    this.tagSince.clear()
   }
 
   private screen(key: string): Point | undefined {
@@ -249,6 +306,44 @@ export class Overlay {
     }
   }
 
+  /**
+   * Name tags below visible nodes; each fades in over 300 ms from when it first showed.
+   * Where tags would overlap, the one already showing wins, then a lit node, then the bigger node.
+   */
+  private drawTags(ctx: CanvasRenderingContext2D, now: number) {
+    const g = this.graph
+    const size = tagSize(this.view.h)
+    ctx.font = `600 ${size}px sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 4
+    const boxes: TagBox[] = []
+    for (const key of g.keys()) {
+      const rad = this.rad(key)
+      const lit = g.isLit(key)
+      if (!tagVisible(g.label(key), lit, rad)) continue
+      const p = this.screen(key)
+      if (!p) continue
+      const y = p.y + rad + 8
+      if (!tagInSafeArea(y, this.view)) continue
+      const w = ctx.measureText(g.caption(key)).width
+      boxes.push({ key, x: p.x, y, w, h: size, rank: [this.tagSince.has(key) ? 1 : 0, lit ? 1 : 0, rad] })
+    }
+    const shown = new Set(placeTags(boxes))
+    for (const b of boxes) {
+      if (!shown.has(b.key)) continue
+      if (!this.tagSince.has(b.key)) this.tagSince.set(b.key, now)
+      ctx.globalAlpha = clamp01((now - this.tagSince.get(b.key)!) / 300)
+      ctx.strokeStyle = '#0b0f1a'
+      ctx.strokeText(g.caption(b.key), b.x, b.y)
+      ctx.fillStyle = '#e6edf7'
+      ctx.fillText(g.caption(b.key), b.x, b.y)
+    }
+    ctx.globalAlpha = 1
+    for (const key of this.tagSince.keys()) if (!shown.has(key)) this.tagSince.delete(key)
+  }
+
   private frame(now: number) {
     const dpr = window.devicePixelRatio || 1
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight
@@ -277,6 +372,8 @@ export class Overlay {
       if (t < 1) live.push(a)
     }
     this.anims = live
+
+    this.drawTags(ctx, now)
 
     this.particles = this.particles.filter((p) => now - p.born < p.life)
     for (const p of this.particles) {

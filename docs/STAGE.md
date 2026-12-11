@@ -42,7 +42,18 @@ The agent, the API and the stage must all use the same API. If another process a
 ## Turn the calls into video
 
 6. Build the subtitles: `uv run python scripts/subtitles.py <call> --part call1|call2` for each call. This needs `AZURE_TRANSLATOR_KEY` and `AZURE_TRANSLATOR_REGION` in `.env`, from a free-tier Azure AI Translator resource. Each `unscripted: "…"` line is something Jonas said that is not in the script. That line gets no subtitle, so retake the call if it matters. Each `untimed: "…"` line had no speaking state in the log, so its subtitle shows for an estimated span before its transcript. Check that span in the replay.
-7. Create `stage/direction/<call2>.json` containing at least `{"carry_status_from": "<call1>"}`. Call 2 then starts from the statuses call 1 left behind: B004 stays red until Lena reads it as arrived. Camera cues (`{"seq": 12, "fit": ["Mandant:M002", "Beleg:B004"], "ms": 1200}`) and `start_at` are optional.
+7. Create `stage/direction/<call2>.json` containing at least `{"carry_status_from": "<call1>"}`. Call 2 then starts from the statuses call 1 left behind: B004 stays red until Lena reads it as arrived. `start_at` is optional.
+
+   The camera follows default rules: each query closes in on its origin node, then frames every node it lit; each write closes in on the new node and its neighbours; the call ends on a wide shot. A direction file overrides single events. List the shots for an event under `shots`:
+
+   ```json
+   { "shots": [ { "seq": 47, "list": [
+     { "shot": "close", "keys": ["Paragraph:9"], "at": 0, "ms": 1300 },
+     { "shot": "wide", "at": 1800, "ms": 4000 }
+   ] } ] }
+   ```
+
+   `shot` is `wide`, `close` (names its node in `keys`) or `fit` (frames all `keys`). Every shot needs `at` (the delay after the event, in ms) and `ms` (the move's length, in ms). `close` and `fit` name their nodes in `keys`; `wide` takes none. `span` is optional. The old `camera` cues (`{"seq": 12, "fit": ["Mandant:M002", "Beleg:B004"], "ms": 1200}`) still work. The stage refuses a direction file that names a node or seq the call lacks, and the banner says why. Call 1's file, `stage/direction/20261211-124822-console-cab5db96.json`, is a worked example.
 8. Run `uv run python scripts/check_sync.py <call>`. The median must be ≤ 100 ms.
 9. Open `?call=<call>`. When the layout looks good, press **P**, then reload to check it comes back.
 10. Screen-record the replay at 1920×1080 with the stage window in view, for example with an OBS window capture and the tab's audio. A hidden or minimised window stops the browser's animation frames, so the camera and effects freeze.
