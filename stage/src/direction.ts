@@ -39,15 +39,55 @@ export function shotsFor(ev: StageEvent, dir: Direction): Shot[] {
   return ruleShots(ev)
 }
 
-/** Complaints about cues that name nodes or events the call never had. Empty means valid. */
+const SHOTS = ['wide', 'close', 'fit']
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((k) => typeof k === 'string')
+
+/** Complaints about cues that are malformed or name nodes or events the call never had. Empty means valid. */
 export function validateDirection(dir: Direction, known: Set<string>, seqs: Set<number>): string[] {
   const out: string[] = []
-  const check = (seq: number, keys: string[]) => {
-    if (!seqs.has(seq)) out.push(`no event with seq ${seq}`)
+  const names = (seq: number, keys: string[]) => {
     for (const key of keys) if (!known.has(key)) out.push(`shot at seq ${seq} names ${key}, which this call never had`)
   }
-  for (const cue of dir.shots ?? []) check(cue.seq, cue.list.flatMap((s) => s.keys ?? []))
-  for (const cue of dir.camera ?? []) check(cue.seq, cue.fit)
+  const cues = (value: unknown, what: string): Record<string, any>[] => {
+    if (value === undefined) return []
+    if (!Array.isArray(value)) { out.push(`${what} must be an array`); return [] }
+    return value.filter((c) => (c && typeof c === 'object') || (out.push(`a ${what} cue must be an object`), false))
+  }
+  const seen = (list: Record<string, any>[], what: string) => {
+    const done = new Set<number>()
+    for (const c of list) {
+      if (!isNum(c.seq)) { out.push(`a ${what} cue needs a numeric seq`); continue }
+      if (done.has(c.seq)) out.push(`two ${what} cues for seq ${c.seq}`)
+      done.add(c.seq)
+      if (!seqs.has(c.seq)) out.push(`no event with seq ${c.seq}`)
+    }
+  }
+  const shotCues = cues(dir.shots, 'shots')
+  const cameraCues = cues(dir.camera, 'camera')
+  seen(shotCues, 'shot')
+  seen(cameraCues, 'camera')
+  for (const cue of shotCues) {
+    if (!isNum(cue.seq)) continue
+    if (!Array.isArray(cue.list)) { out.push(`shot cue at seq ${cue.seq} needs a list array`); continue }
+    cue.list.forEach((s: any, i: number) => {
+      const at = `shot ${i + 1} at seq ${cue.seq}`
+      if (!s || typeof s !== 'object') return void out.push(`${at} must be an object`)
+      if (!SHOTS.includes(s.shot)) out.push(`${at} has shot ${JSON.stringify(s.shot)}; use wide, close or fit`)
+      if (!isNum(s.at) || s.at < 0) out.push(`${at} needs at (ms), a number from 0`)
+      if (!isNum(s.ms) || s.ms < 0) out.push(`${at} needs ms, a number from 0`)
+      if (s.span !== undefined && (!isNum(s.span) || s.span <= 0)) out.push(`${at} has a span that is not a number above 0`)
+      if (s.keys !== undefined && !isStrings(s.keys)) out.push(`${at} needs keys as an array of strings`)
+      else if ((s.shot === 'close' || s.shot === 'fit') && !(s.keys?.length > 0)) out.push(`${at} is ${s.shot}, so it needs keys`)
+      else names(cue.seq, s.keys ?? [])
+    })
+  }
+  for (const cue of cameraCues) {
+    if (!isNum(cue.seq)) continue
+    if (!isStrings(cue.fit)) { out.push(`camera cue at seq ${cue.seq} needs fit as an array of strings`); continue }
+    if (cue.ms !== undefined && (!isNum(cue.ms) || cue.ms < 0)) out.push(`camera cue at seq ${cue.seq} has ms that is not a number from 0`)
+    names(cue.seq, cue.fit)
+  }
   return out
 }
 

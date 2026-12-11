@@ -53,7 +53,7 @@ The agent, the API and the stage must all use the same API. If another process a
    ] } ] }
    ```
 
-   `shot` is `wide`, `close` (names its node in `keys`) or `fit` (frames all `keys`). `at` is the delay after the event in ms, `ms` the move's length. The old `camera` cues (`{"seq": 12, "fit": ["Mandant:M002", "Beleg:B004"], "ms": 1200}`) still work. The stage refuses a direction file that names a node or seq the call lacks, and the banner says why. Call 1's file, `stage/direction/20261211-124822-console-cab5db96.json`, is a worked example.
+   `shot` is `wide`, `close` (names its node in `keys`) or `fit` (frames all `keys`). Every shot needs `at` (the delay after the event, in ms) and `ms` (the move's length, in ms). `close` and `fit` name their nodes in `keys`; `wide` takes none. `span` is optional. The old `camera` cues (`{"seq": 12, "fit": ["Mandant:M002", "Beleg:B004"], "ms": 1200}`) still work. The stage refuses a direction file that names a node or seq the call lacks, and the banner says why. Call 1's file, `stage/direction/20261211-124822-console-cab5db96.json`, is a worked example.
 8. Run `uv run python scripts/check_sync.py <call>`. The median must be ≤ 100 ms.
 9. Open `?call=<call>`. When the layout looks good, press **P**, then reload to check it comes back.
 10. Screen-record the replay at 1920×1080 with the stage window in view, for example with an OBS window capture and the tab's audio. A hidden or minimised window stops the browser's animation frames, so the camera and effects freeze.

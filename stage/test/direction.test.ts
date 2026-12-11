@@ -47,3 +47,26 @@ test('the last status seen wins', () =>
       { type: 'query', states: { 'Beleg:B004': 'vorhanden' } },
     ] as any).get('Beleg:B004'),
   ).toBe('vorhanden'))
+
+const dirOf = (list: unknown, extra: object = {}) => ({ shots: [{ seq: 7, list, ...extra }] }) as any
+const bad = (d: any) => validateDirection(d, new Set(['Mandant:M002', 'Paragraph:9']), new Set([7]))
+test('keys given as a string are refused', () =>
+  expect(bad(dirOf([{ shot: 'close', keys: 'Paragraph:9', at: 0, ms: 1 }]))).toHaveLength(1))
+test('a shot without at is refused', () =>
+  expect(bad(dirOf([{ shot: 'wide', ms: 1 }]))).toHaveLength(1))
+test('a shot without ms is refused', () =>
+  expect(bad(dirOf([{ shot: 'wide', at: 0 }]))).toHaveLength(1))
+test('an unknown shot name is refused', () =>
+  expect(bad(dirOf([{ shot: 'zoom', at: 0, ms: 1 }]))).toHaveLength(1))
+test('close and fit need at least one key', () =>
+  expect(bad(dirOf([{ shot: 'close', at: 0, ms: 1 }, { shot: 'fit', keys: [], at: 0, ms: 1 }]))).toHaveLength(2))
+test('a span that is not positive is refused', () =>
+  expect(bad(dirOf([{ shot: 'wide', at: 0, ms: 1, span: 0 }]))).toHaveLength(1))
+test('a cue whose list is not an array is refused', () =>
+  expect(bad(dirOf('wide'))).toHaveLength(1))
+test('a legacy camera cue with a string fit is refused', () =>
+  expect(bad({ camera: [{ seq: 7, fit: 'Mandant:M002' }] })).toHaveLength(1))
+test('two shot cues for one seq are reported', () =>
+  expect(bad({ shots: [{ seq: 7, list: [] }, { seq: 7, list: [] }] })).toEqual(['two shot cues for seq 7']))
+test('two camera cues for one seq are reported', () =>
+  expect(bad({ camera: [{ seq: 7, fit: ['Mandant:M002'] }, { seq: 7, fit: ['Mandant:M002'] }] })).toEqual(['two camera cues for seq 7']))
