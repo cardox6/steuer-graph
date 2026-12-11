@@ -1,5 +1,6 @@
 import './style.css'
-import { applyDirection, carriedStatus, type Direction } from './direction'
+import { Cinema } from './cinema'
+import { carriedStatus, settledShot, shotsFor, validateDirection, type Direction } from './direction'
 import { HopStrip, hopTracker } from './hops'
 import type { Point } from './motion'
 import { ReplayClock, dueEvents, notices } from './replay'
@@ -81,7 +82,17 @@ async function replay(stage: Stage, call: string) {
     maybeJson<Record<string, Point>>(`/api/calls/${enc}/positions`),
     maybeJson<Direction>(`/direction/${enc}.json`),
   ])
-  const direction: Direction = dir ?? {}
+  let direction: Direction = dir ?? {}
+  const known = new Set([...snapshot.nodes.map((n) => n.key), ...events.flatMap((e) => (e.type === 'node_written' && e.node ? [e.node.key] : []))])
+  const complaints = (() => {
+    try { return validateDirection(direction, known, new Set(events.map((e) => e.seq))) }
+    catch (e) { return [`direction file unreadable: ${e instanceof Error ? e.message : String(e)}`] }
+  })()
+  if (complaints.length > 0) {
+    for (const c of complaints) banner(c)
+    // framing only: drop every cue so no override runs
+    direction = { carry_status_from: direction.carry_status_from, start_at: direction.start_at }
+  }
   const carried = direction.carry_status_from
     ? carriedStatus(await getJson<StageEvent[]>(`/calls/${encodeURIComponent(direction.carry_status_from)}/events`))
     : undefined
@@ -96,7 +107,16 @@ async function replay(stage: Stage, call: string) {
   for (const n of notices({ audio: audio !== null, subtitles: lines !== null })) banner(n)
   $('raw').classList.add('hidden')
 
-  const adjust = (fx: Effect[], ev: StageEvent) => applyDirection(fx, ev, direction)
+  // The camera operator owns all framing; the stage's own camera effects are dropped.
+  const adjust = (fx: Effect[]) => fx.filter((e) => e.kind !== 'camera')
+  const graphEl = $('graph')
+  const cine = new Cinema({
+    get: () => ({ zoom: stage.graph.nvl.getScale(), x: stage.graph.nvl.getPan().x, y: stage.graph.nvl.getPan().y }),
+    set: (c) => stage.graph.nvl.setZoomAndPan(c.zoom, c.x, c.y),
+    points: (keys) => keys.map((k) => stage.graph.view.position(k)).filter((p): p is Point => !!p),
+    allKeys: () => Object.keys(stage.graph.positions()),
+    view: () => ({ w: graphEl.clientWidth, h: graphEl.clientHeight }),
+  })
   // Lena's words flash nodes at their estimated moment inside her subtitle line (see words.ts).
   const flashes = scheduleFlashes(events, lines ?? [], snapshot.nodes)
   let positions = saved ?? undefined
@@ -108,12 +128,11 @@ async function replay(stage: Stage, call: string) {
     if (stage.graph) positions = stage.graph.positions()
     stage.load(snapshot, { positions, carried, liveWords: false })
     hops.reset()
-    let camera: string[] | undefined
     for (const ev of events.filter((e) => e.t <= t).sort((a, b) => a.seq - b.seq)) {
-      for (const e of stage.handle(ev, true, adjust)) if (e.kind === 'camera') camera = e.keys
+      stage.handle(ev, true, adjust)
       hops.push(ev)
     }
-    if (camera) stage.graph.fit(camera)
+    cine.snap(settledShot(events, t, direction))
     last = t
   }
 
@@ -138,11 +157,14 @@ async function replay(stage: Stage, call: string) {
     } else {
       for (const ev of dueEvents(events, last, t)) {
         stage.handle(ev, false, adjust)
+        const shots = shotsFor(ev, direction)
+        if (shots.length > 0) cine.play(shots, performance.now())
         hops.push(ev)
       }
       for (const f of flashes) if (f.t > last && f.t <= t) stage.apply({ kind: 'flash', key: f.key })
       last = t
     }
+    cine.update(performance.now(), clock.playing)
     subs.render(t)
     $('hud').textContent = `replay · ${call} · ${t.toFixed(1)} s · ${clock.playing ? 'playing' : 'paused — Space plays'}`
     requestAnimationFrame(frame)
