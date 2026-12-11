@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { overshoot, placeTags, tagClearOfSubtitles, tagVisible, taggableKeys, toScreen } from '../src/motion'
+import { overshoot, placeTags, tagInSafeArea, tagVisible, taggableKeys, toScreen } from '../src/motion'
 
 test('overshoot ends at 1 and goes past it on the way', () => {
   expect(overshoot(1)).toBeCloseTo(1)
@@ -30,11 +30,11 @@ test('a pending key gets no tag; a revealed key does', () => {
 
 test('a tag that would reach into the subtitle band is hidden', () => {
   // 1080p: the band starts at 700 px and a tag is 26 px tall
-  expect(tagClearOfSubtitles(674, { w: 1920, h: 1080 })).toBe(true)
-  expect(tagClearOfSubtitles(675, { w: 1920, h: 1080 })).toBe(false)
+  expect(tagInSafeArea(674, { w: 1920, h: 1080 })).toBe(true)
+  expect(tagInSafeArea(675, { w: 1920, h: 1080 })).toBe(false)
   // both scale with the screen height
-  expect(tagClearOfSubtitles(1348, { w: 3840, h: 2160 })).toBe(true)
-  expect(tagClearOfSubtitles(1349, { w: 3840, h: 2160 })).toBe(false)
+  expect(tagInSafeArea(1348, { w: 3840, h: 2160 })).toBe(true)
+  expect(tagInSafeArea(1349, { w: 3840, h: 2160 })).toBe(false)
 })
 
 // x is the tag's centre, y its top; rank compares left to right, higher first
@@ -55,4 +55,11 @@ test('rank compares its first entry before the later ones', () => {
 test('a tag skipped for an overlap does not block a third tag', () => {
   const tags = [box('a', 0, 0, [3]), box('b', 80, 0, [2]), box('c', 160, 0, [1])]
   expect(placeTags(tags).sort()).toEqual(['a', 'c'])
+})
+
+test('a tag that would start under the latency bar is hidden', () => {
+  // 1080p: the bar's band ends at 90 px
+  expect(tagInSafeArea(90, { w: 1920, h: 1080 })).toBe(true)
+  expect(tagInSafeArea(89, { w: 1920, h: 1080 })).toBe(false)
+  expect(tagInSafeArea(179, { w: 3840, h: 2160 })).toBe(false)
 })

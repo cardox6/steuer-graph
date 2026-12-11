@@ -64,9 +64,10 @@ export function taggableKeys(keys: Iterable<string>, pending: ReadonlySet<string
 /** Tag text height in CSS pixels: 26 px at 1080p, scaled with the screen. */
 export const tagSize = (h: number) => (26 * h) / 1080
 
-/** A tag whose text would reach into the subtitle band is not drawn. */
-export function tagClearOfSubtitles(tagTop: number, view: View): boolean {
-  return tagTop + tagSize(view.h) <= safeArea(view.w, view.h).bottom
+/** A tag is drawn only between the latency bar and the subtitle band. */
+export function tagInSafeArea(tagTop: number, view: View): boolean {
+  const area = safeArea(view.w, view.h)
+  return tagTop >= area.top && tagTop + tagSize(view.h) <= area.bottom
 }
 
 /** A tag's screen box: x is its centre, y its top. Rank compares entry by entry, higher first. */
@@ -325,7 +326,7 @@ export class Overlay {
       const p = this.screen(key)
       if (!p) continue
       const y = p.y + rad + 8
-      if (!tagClearOfSubtitles(y, this.view)) continue
+      if (!tagInSafeArea(y, this.view)) continue
       const w = ctx.measureText(g.caption(key)).width
       boxes.push({ key, x: p.x, y, w, h: size, rank: [this.tagSince.has(key) ? 1 : 0, lit ? 1 : 0, rad] })
     }
